@@ -89,6 +89,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,6 +111,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.DocumentEntity
 import com.example.data.DailyWorkspaceItemEntity
@@ -118,6 +121,7 @@ import com.example.data.InsightEntity
 import com.example.data.LearningTaskEntity
 import com.example.data.LifeDomainDefaults
 import com.example.data.LifeDomainEntity
+import com.example.data.domainSelection
 import com.example.data.toDomainIdList
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
@@ -173,6 +177,7 @@ fun TodayWorkspaceScreen(
     var capture by rememberSaveable { mutableStateOf("") }
     var showHabitDialog by rememberSaveable { mutableStateOf(false) }
     var showTodayPicker by rememberSaveable { mutableStateOf(false) }
+    var actionDetail by remember { mutableStateOf<LearningTaskEntity?>(null) }
     var domainEditorTarget by remember { mutableStateOf<DomainEditorTarget?>(null) }
     val workspaceTasks = remember(dailyItems, tasks) {
         dailyItems.filter { it.isInWorkspace && (it.itemType == "action" || it.itemType == "task") }
@@ -260,6 +265,7 @@ fun TodayWorkspaceScreen(
                             ActionWorkspaceCard(
                                 task = task,
                                 source = documents.firstOrNull { it.id == task.linkedDocId },
+                                onOpen = { actionDetail = task },
                                 onComplete = { viewModel.toggleTask(task) },
                                 onRemove = { viewModel.setInWorkspace("action", task.id, false) },
                                 onEditDomains = {
@@ -400,6 +406,37 @@ fun TodayWorkspaceScreen(
             onDismiss = { showTodayPicker = false },
             onAdd = viewModel::addToToday,
             onRemove = viewModel::removeFromToday
+        )
+    }
+
+    actionDetail?.let { task ->
+        ActionDetailDialog(
+            task = task,
+            source = documents.firstOrNull { it.id == task.linkedDocId },
+            domains = activeDomains,
+            onDismiss = { actionDetail = null },
+            onComplete = {
+                viewModel.toggleTask(task)
+                actionDetail = null
+            },
+            onEditDomains = {
+                domainEditorTarget = DomainEditorTarget(
+                    type = "ACTION",
+                    id = task.id,
+                    title = task.title,
+                    primaryDomainId = task.primaryDomainId,
+                    secondaryDomainIds = task.secondaryDomainIds.toDomainIdList()
+                )
+                actionDetail = null
+            },
+            onRemove = {
+                viewModel.setInWorkspace("action", task.id, false)
+                actionDetail = null
+            },
+            onSource = { source ->
+                actionDetail = null
+                onDocClick(source)
+            }
         )
     }
 
@@ -1357,12 +1394,14 @@ private fun WorkspaceEmptyAction(title: String, body: String, onClick: () -> Uni
 private fun ActionWorkspaceCard(
     task: LearningTaskEntity,
     source: DocumentEntity?,
+    onOpen: () -> Unit,
     onComplete: () -> Unit,
     onRemove: () -> Unit,
     onEditDomains: () -> Unit,
     onSource: (DocumentEntity) -> Unit
 ) {
     Card(
+        onClick = onOpen,
         modifier = Modifier.width(270.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceColor),
         border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule),
@@ -1402,6 +1441,193 @@ private fun ActionWorkspaceCard(
                 Spacer(Modifier.width(6.dp))
                 Text(if (task.isCompleted) "已完成" else "完成行动")
             }
+        }
+    }
+}
+
+@Composable
+private fun ActionDetailDialog(
+    task: LearningTaskEntity,
+    source: DocumentEntity?,
+    domains: List<LifeDomainEntity>,
+    onDismiss: () -> Unit,
+    onComplete: () -> Unit,
+    onEditDomains: () -> Unit,
+    onRemove: () -> Unit,
+    onSource: (DocumentEntity) -> Unit
+) {
+    val available = remember(domains) {
+        domains.filter { it.isActive }.ifEmpty { LifeDomainDefaults.domains }
+    }
+    val selection = remember(task.primaryDomainId, task.secondaryDomainIds, task.domains, available) {
+        domainSelection(
+            primaryDomainId = task.primaryDomainId,
+            secondaryDomainIds = task.secondaryDomainIds,
+            legacyDomains = task.domains,
+            available = available
+        )
+    }
+    val domainNames = remember(selection, available) { available.associateBy { it.id } }
+    val primaryName = domainNames[selection.primaryId]?.name ?: "未分类"
+    val secondaryNames = selection.secondaryIds.mapNotNull { domainNames[it]?.name }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = SurfaceColor,
+                tonalElevation = 6.dp,
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(if (task.isCompleted) MutedColor else AccentColor))
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier.size(44.dp).background(AccentSoftColor, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.TaskAlt,
+                                    contentDescription = null,
+                                    tint = AccentColor
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("行动详情", color = AccentColor, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    if (task.isCompleted) "已完成" else "进行中",
+                                    color = MutedColor,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            IconButton(onClick = onDismiss) {
+                                Icon(Icons.Default.Close, contentDescription = "关闭行动详情")
+                            }
+                        }
+
+                        Text(task.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("完成标准", color = MutedColor, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                task.description.ifBlank { "未设置完成标准" },
+                                color = Fg2Color,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ActionDetailMetric(
+                                icon = Icons.Default.Schedule,
+                                label = "预计时长",
+                                value = "${task.estimatedMinutes} 分钟",
+                                modifier = Modifier.weight(1f)
+                            )
+                            ActionDetailMetric(
+                                icon = Icons.Default.Today,
+                                label = "截止日期",
+                                value = task.dueDate.ifBlank { "未设置" },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("人生领域", color = MutedColor, style = MaterialTheme.typography.labelLarge)
+                            Text("主要 · $primaryName", color = FgColor, fontWeight = FontWeight.Medium)
+                            if (secondaryNames.isNotEmpty()) {
+                                Text("辅助 · ${secondaryNames.joinToString(" · ")}", color = Fg2Color)
+                            }
+                        }
+
+                        if (source != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(SurfaceInset, RoundedCornerShape(8.dp))
+                                    .clickable { onSource(source) }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Link, contentDescription = null, tint = SignalBlue)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("来源", color = MutedColor, style = MaterialTheme.typography.labelSmall)
+                                    Text(source.title, color = SignalBlue, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SignalBlue)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onEditDomains,
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("标签")
+                            }
+                            Button(
+                                onClick = onComplete,
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (task.isCompleted) "恢复" else "完成")
+                            }
+                        }
+                        TextButton(
+                            onClick = onRemove,
+                            colors = ButtonDefaults.textButtonColors(contentColor = DangerColor),
+                            modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("移出今日工作区")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionDetailMetric(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 70.dp)
+            .background(SurfaceInset, RoundedCornerShape(8.dp))
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = AccentColor, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = MutedColor, style = MaterialTheme.typography.labelSmall)
+            Text(value, color = FgColor, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
         }
     }
 }

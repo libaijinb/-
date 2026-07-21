@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -114,7 +116,8 @@ import com.example.data.DailyWorkspaceItemEntity
 import com.example.data.HabitEntity
 import com.example.data.InsightEntity
 import com.example.data.LearningTaskEntity
-import com.example.data.LifeOSTaxonomy
+import com.example.data.LifeDomainDefaults
+import com.example.data.LifeDomainEntity
 import com.example.data.toDomainIdList
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
@@ -379,9 +382,10 @@ fun TodayWorkspaceScreen(
 
     if (showHabitDialog) {
         AddHabitDialog(
+            domains = activeDomains,
             onDismiss = { showHabitDialog = false },
-            onAdd = { title, note, domain ->
-                viewModel.addHabit(title, note, domain)
+            onAdd = { title, note, primary, secondary ->
+                viewModel.addHabit(title, note, primary, secondary)
                 showHabitDialog = false
             }
         )
@@ -1249,6 +1253,15 @@ private fun HabitRow(
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(habit.title, fontWeight = FontWeight.SemiBold, color = if (checked) MutedColor else FgColor)
+            if (habit.description.isNotBlank()) {
+                Text(
+                    habit.description,
+                    color = Fg2Color,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text("${habit.domains} · ${if (habit.frequency == "daily") "每天" else habit.frequency}", color = MutedColor, style = MaterialTheme.typography.bodySmall)
         }
         if (checked) Icon(Icons.Default.CheckCircle, contentDescription = "今天已完成", tint = AccentColor)
@@ -1763,26 +1776,111 @@ private fun workspaceTextFieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
-private fun AddHabitDialog(onDismiss: () -> Unit, onAdd: (String, String, String) -> Unit) {
+private fun AddHabitDialog(
+    domains: List<LifeDomainEntity>,
+    onDismiss: () -> Unit,
+    onAdd: (String, String, String, List<String>) -> Unit
+) {
+    val available = remember(domains) {
+        domains.filter { it.isActive }.ifEmpty { LifeDomainDefaults.domains }
+    }
+    val defaultPrimary = remember(available) {
+        available.firstOrNull { it.id == "personal-growth" }?.id
+            ?: available.firstOrNull()?.id
+            ?: LifeDomainDefaults.UNCATEGORIZED_ID
+    }
     var title by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
-    var domain by rememberSaveable { mutableStateOf("学习与成长") }
+    var primary by rememberSaveable(defaultPrimary) { mutableStateOf(defaultPrimary) }
+    var secondary by rememberSaveable(defaultPrimary) { mutableStateOf(emptyList<String>()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加习惯") },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.DoneAll, contentDescription = null, tint = AccentColor)
+                Text("建立习惯")
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("今天要坚持什么") }, singleLine = true, colors = workspaceTextFieldColors())
-                OutlinedTextField(note, { note = it }, label = { Text("完成标准") }, minLines = 2, colors = workspaceTextFieldColors())
-                Text("人生领域", style = MaterialTheme.typography.labelLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(LifeOSTaxonomy.domains) { item ->
-                        FilterChip(selected = domain == item, onClick = { domain = item }, label = { Text(item) })
+            Column(
+                modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("习惯名称") },
+                    placeholder = { Text("例如：晚饭后散步") },
+                    leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+                    singleLine = true,
+                    colors = workspaceTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth().testTag("habit_title_input")
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("完成标准（可选）") },
+                    placeholder = { Text("例如：连续步行 20 分钟") },
+                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                    minLines = 2,
+                    maxLines = 4,
+                    colors = workspaceTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth().testTag("habit_standard_input")
+                )
+                Text("主要标签", style = MaterialTheme.typography.labelLarge)
+                available.chunked(2).forEach { rowDomains ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowDomains.forEach { domain ->
+                            FilterChip(
+                                selected = primary == domain.id,
+                                onClick = {
+                                    primary = domain.id
+                                    secondary = secondary.filterNot { it == domain.id }
+                                },
+                                label = { Text(domain.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f),
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentSoftColor)
+                            )
+                        }
+                        if (rowDomains.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                Text("辅助标签（可多选）", style = MaterialTheme.typography.labelLarge)
+                available.filterNot { it.id == primary }.chunked(2).forEach { rowDomains ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowDomains.forEach { domain ->
+                            FilterChip(
+                                selected = domain.id in secondary,
+                                onClick = {
+                                    secondary = if (domain.id in secondary) secondary - domain.id else secondary + domain.id
+                                },
+                                label = { Text(domain.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f),
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentSoftColor)
+                            )
+                        }
+                        if (rowDomains.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         },
-        confirmButton = { Button(onClick = { onAdd(title, note, domain) }, enabled = title.isNotBlank()) { Text("添加") } },
+        confirmButton = {
+            Button(
+                onClick = { onAdd(title.trim(), note.trim(), primary, secondary.filterNot { it == primary }.distinct()) },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.testTag("habit_add_confirm")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("添加到今天")
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
 }

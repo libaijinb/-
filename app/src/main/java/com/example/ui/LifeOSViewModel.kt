@@ -1486,12 +1486,40 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun addHabit(title: String, description: String = "", domains: String = "学习与成长") {
+    fun addHabit(
+        title: String,
+        description: String = "",
+        primaryDomainId: String = "personal-growth",
+        secondaryDomainIds: List<String> = emptyList()
+    ) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            val habit = HabitEntity(title = title.trim(), description = description.trim(), domains = domains)
+            val available = repository.getLifeDomainsOnce().filter { it.isActive }.ifEmpty { LifeDomainDefaults.domains }
+            val selection = domainSelection(
+                primaryDomainId = primaryDomainId,
+                secondaryDomainIds = secondaryDomainIds.joinToString(","),
+                legacyDomains = "",
+                available = available
+            )
+            val habit = HabitEntity(
+                title = title.trim(),
+                description = description.trim(),
+                domains = LifeDomainDefaults.displayNames(
+                    selection.primaryId,
+                    selection.secondaryIds.joinToString(","),
+                    available
+                ),
+                primaryDomainId = selection.primaryId,
+                secondaryDomainIds = selection.secondaryIds.joinToString(",")
+            )
             val id = repository.insertHabit(habit).toInt()
             persistHabit(habit.copy(id = id))
+            val current = repository.getDailyWorkspaceItemsOnce(todayDate)
+            val order = current.count { it.isInWorkspace }
+            repository.upsertDailyWorkspaceItem(
+                DailyWorkspaceItemEntity(todayDate, "habit", id, isInWorkspace = true, sortOrder = order)
+            )
+            refreshDailyWorkspaceMarkdown()
         }
     }
 
@@ -1856,6 +1884,8 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 "title" to "${habit.title} · $date",
                 "type" to "habit_check_in",
                 "level" to "复盘",
+                "primary_domain" to habit.primaryDomainId,
+                "secondary_domains" to habit.secondaryDomainIds.toDomainIdList(),
                 "domains" to domainList(habit.domains),
                 "status" to if (completed) "done" else "undone",
                 "date" to date,

@@ -382,7 +382,7 @@ fun ConceptMapScreen(
             .fillMaxSize()
             .clipToBounds()
             .testTag("concept_map_container")
-            .background(Color.White)
+            .background(BgColor)
     ) {
         Canvas(
             modifier = Modifier
@@ -546,24 +546,12 @@ fun ConceptMapScreen(
                     val isSelected = (selectedNode?.id == n.id)
                     val centerOffset = Offset(n.x, n.y)
 
-                    val nodeColor = if (n.type == NodeType.DOCUMENT) {
-                        when (n.refDoc?.cognitiveLevel?.uppercase()) {
-                            "FACT" -> Color(0xFF1E88E5)       // Vibrant Blue
-                            "INSIGHT" -> Color(0xFF00A86B)    // Emerald Green (AccentColor)
-                            "PRINCIPLE" -> Color(0xFFE65100)  // Deep Orange/Gold
-                            "MODEL" -> Color(0xFF8E24AA)      // Rich Purple
-                            else -> AccentColor
-                        }
-                    } else if (n.type == NodeType.INSIGHT_CARD) {
-                        when (n.refInsight?.cognitiveLevel?.uppercase()) {
-                            "FACT" -> Color(0xFF1E88E5)
-                            "INSIGHT" -> Color(0xFF00A86B)
-                            "PRINCIPLE" -> Color(0xFFE65100)
-                            "MODEL" -> Color(0xFF8E24AA)
-                            else -> AccentColor
-                        }
-                    } else {
-                        Color(0xFF52B788) // Soft green for tag node
+                    val nodeColor = when (n.type) {
+                        NodeType.DOCUMENT -> SignalBlue
+                        NodeType.INSIGHT_CARD -> AccentColor
+                        NodeType.ACTION -> WarmHighlight
+                        NodeType.HABIT -> EmeraldAccent
+                        NodeType.TAG -> Fg2Color
                     }
 
                     val dotRadius = when (n.type) {
@@ -580,7 +568,11 @@ fun ConceptMapScreen(
                             style = Stroke(width = 1.6.dp.toPx() / scale.coerceAtLeast(0.5f))
                         )
                     }
-                    drawCircle(color = Color.White, radius = dotRadius + 2f, center = centerOffset)
+                    drawCircle(
+                        color = SurfaceColor,
+                        radius = dotRadius + 2f,
+                        center = centerOffset
+                    )
                     drawCircle(color = nodeColor, radius = dotRadius, center = centerOffset)
 
                     val textStyle = TextStyle(
@@ -685,9 +677,9 @@ fun ConceptMapScreen(
         ) {
             selectedNode?.let { tagNode ->
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceInset),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, AccentColor.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                    colors = CardDefaults.cardColors(containerColor = MapGlass),
+                    modifier = Modifier.fillMaxWidth().tactileBevel(TactileSurfaceState.Raised, 7.dp).border(1.dp, BorderRule, RoundedCornerShape(7.dp)),
+                    shape = RoundedCornerShape(7.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -761,9 +753,9 @@ fun ConceptMapScreen(
         ) {
             selectedNode?.refDoc?.let { doc ->
                 Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceInset),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, AccentColor.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                    colors = CardDefaults.cardColors(containerColor = MapGlass),
+                    modifier = Modifier.fillMaxWidth().tactileBevel(TactileSurfaceState.Raised, 7.dp).border(1.dp, BorderRule, RoundedCornerShape(7.dp)),
+                    shape = RoundedCornerShape(7.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

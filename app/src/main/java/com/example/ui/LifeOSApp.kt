@@ -78,67 +78,41 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(
-                containerColor = SurfaceColor,
+            Surface(
+                color = BgColor,
                 tonalElevation = 0.dp,
-                windowInsets = WindowInsets(0, 0, 0, 0),
                 modifier = Modifier
-                    .border(0.5.dp, BorderRule)
+                    .border(1.dp, BorderRule)
                     .navigationBarsPadding()
-                    .height(62.dp)
             ) {
-                NavigationBarItem(
-                    selected = currentTab == 0,
-                    onClick = { viewModel.selectTab(0) },
-                    icon = { Icon(Icons.Default.Today, contentDescription = "Today", modifier = Modifier.size(21.dp)) },
-                    label = { Text(t("今日", "Today", viewModel), fontWeight = FontWeight.Medium, fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = AccentColor,
-                        unselectedIconColor = MutedColor,
-                        selectedTextColor = AccentColor,
-                        unselectedTextColor = MutedColor,
-                        indicatorColor = Color.Transparent
-                    )
+                val tabs = listOf(
+                    Triple(Icons.Default.Today, t("今日", "Today", viewModel), "Today"),
+                    Triple(Icons.Default.FolderOpen, t("知识库", "Library", viewModel), "Library"),
+                    Triple(Icons.Default.Forum, t("对话", "Coach", viewModel), "Coach"),
+                    Triple(Icons.Default.History, t("执行", "Execute", viewModel), "Execute")
                 )
-                NavigationBarItem(
-                    selected = currentTab == 1,
-                    onClick = { viewModel.selectTab(1) },
-                    icon = { Icon(Icons.Default.FolderOpen, contentDescription = "Library", modifier = Modifier.size(21.dp)) },
-                    label = { Text(t("知识库", "Library", viewModel), fontWeight = FontWeight.Medium, fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = AccentColor,
-                        unselectedIconColor = MutedColor,
-                        selectedTextColor = AccentColor,
-                        unselectedTextColor = MutedColor,
-                        indicatorColor = Color.Transparent
-                    )
-                )
-                NavigationBarItem(
-                    selected = currentTab == 2,
-                    onClick = { viewModel.selectTab(2) },
-                    icon = { Icon(Icons.Default.Forum, contentDescription = "Coach", modifier = Modifier.size(21.dp)) },
-                    label = { Text(t("对话", "Coach", viewModel), fontWeight = FontWeight.Medium, fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = AccentColor,
-                        unselectedIconColor = MutedColor,
-                        selectedTextColor = AccentColor,
-                        unselectedTextColor = MutedColor,
-                        indicatorColor = Color.Transparent
-                    )
-                )
-                NavigationBarItem(
-                    selected = currentTab == 3,
-                    onClick = { viewModel.selectTab(3) },
-                    icon = { Icon(Icons.Default.History, contentDescription = "Review", modifier = Modifier.size(21.dp)) },
-                    label = { Text(t("执行", "Execute", viewModel), fontWeight = FontWeight.Medium, fontSize = 11.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = AccentColor,
-                        unselectedIconColor = MutedColor,
-                        selectedTextColor = AccentColor,
-                        unselectedTextColor = MutedColor,
-                        indicatorColor = Color.Transparent
-                    )
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    tabs.forEachIndexed { index, (icon, label, description) ->
+                        TactileKey(
+                            onClick = { viewModel.selectTab(index) },
+                            selected = currentTab == index,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(icon, contentDescription = description, modifier = Modifier.size(19.dp))
+                                Text(label, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
             }
         }
     ) { innerPadding ->

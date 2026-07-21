@@ -1,103 +1,139 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-fun Modifier.neumorphicRaised(
-    cornerRadius: Dp = 16.dp,
-    lightColor1: Color = Color(0xE6FFFFFF), // 0.90
-    lightColor2: Color = Color(0xA6FFFFFF), // 0.65
-    darkColor1: Color = Color(0x2E000000),  // 0.18
-    darkColor2: Color = Color(0x1A000000)   // 0.10
-) = this.drawBehind {
-    drawIntoCanvas { canvas ->
-        val cornerPx = cornerRadius.toPx()
+enum class TactileSurfaceState { Raised, Pressed, Selected, Inset, Flat }
 
-        val drawShadow = { dx: Dp, dy: Dp, blur: Dp, color: Color ->
-            val paint = Paint().apply {
-                this.color = Color.White
-                val frameworkPaint = asFrameworkPaint()
-                frameworkPaint.setShadowLayer(
-                    blur.toPx(),
-                    dx.toPx(),
-                    dy.toPx(),
-                    color.toArgb()
-                )
-            }
-            canvas.drawRoundRect(
-                left = 0f, top = 0f, right = size.width, bottom = size.height,
-                radiusX = cornerPx, radiusY = cornerPx, paint = paint
-            )
-        }
+/** Short, hard-edged bevel shared by keys, cards and console panels. */
+fun Modifier.tactileBevel(
+    state: TactileSurfaceState = TactileSurfaceState.Raised,
+    cornerRadius: Dp = 7.dp,
+    lightEdge: Color = HighlightEdge,
+    darkEdge: Color = ShadowEdge,
+    border: Color = BorderRule
+) = drawBehind {
+    val radius = cornerRadius.toPx()
+    val one = 1.dp.toPx()
+    val two = 2.dp.toPx()
+    val raised = state == TactileSurfaceState.Raised || state == TactileSurfaceState.Selected
+    val inset = state == TactileSurfaceState.Inset || state == TactileSurfaceState.Pressed
 
-        // Dark shadows (bottom right)
-        drawShadow(5.dp, 5.dp, 10.dp, darkColor1)
-        drawShadow(12.dp, 12.dp, 24.dp, darkColor2)
-        
-        // Light shadows (top left)
-        drawShadow(-5.dp, -5.dp, 10.dp, lightColor1)
-        drawShadow(-12.dp, -12.dp, 24.dp, lightColor2)
+    if (raised) {
+        drawRoundRect(
+            color = darkEdge.copy(alpha = 0.55f),
+            topLeft = androidx.compose.ui.geometry.Offset(two, two),
+            size = size.copy(width = (size.width - two).coerceAtLeast(0f), height = (size.height - two).coerceAtLeast(0f)),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius)
+        )
+    }
+    drawRoundRect(
+        color = border,
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+        style = Stroke(one)
+    )
+    if (raised) {
+        drawLine(lightEdge, androidx.compose.ui.geometry.Offset(radius, one), androidx.compose.ui.geometry.Offset(size.width - radius, one), one)
+        drawLine(lightEdge.copy(alpha = 0.8f), androidx.compose.ui.geometry.Offset(one, radius), androidx.compose.ui.geometry.Offset(one, size.height - radius), one)
+    } else if (inset) {
+        drawLine(darkEdge.copy(alpha = 0.7f), androidx.compose.ui.geometry.Offset(radius, one), androidx.compose.ui.geometry.Offset(size.width - radius, one), two)
+        drawLine(darkEdge.copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(one, radius), androidx.compose.ui.geometry.Offset(one, size.height - radius), two)
+        drawLine(lightEdge.copy(alpha = 0.8f), androidx.compose.ui.geometry.Offset(radius, size.height - one), androidx.compose.ui.geometry.Offset(size.width - radius, size.height - one), one)
     }
 }
 
-fun Modifier.neumorphicFlat(
-    cornerRadius: Dp = 16.dp,
-    lightColor: Color = Color(0xE6FFFFFF),
-    darkColor1: Color = Color(0x2E000000),
-    darkColor2: Color = Color(0x0D000000)
-) = this.drawBehind {
-    drawIntoCanvas { canvas ->
-        val cornerPx = cornerRadius.toPx()
-
-        val drawShadow = { dx: Dp, dy: Dp, blur: Dp, color: Color ->
-            val paint = Paint().apply {
-                this.color = Color.White
-                val frameworkPaint = asFrameworkPaint()
-                frameworkPaint.setShadowLayer(
-                    blur.toPx(),
-                    dx.toPx(),
-                    dy.toPx(),
-                    color.toArgb()
-                )
-            }
-            canvas.drawRoundRect(
-                left = 0f, top = 0f, right = size.width, bottom = size.height,
-                radiusX = cornerPx, radiusY = cornerPx, paint = paint
-            )
-        }
-
-        drawShadow(2.dp, 2.dp, 5.dp, darkColor1)
-        drawShadow(6.dp, 6.dp, 14.dp, darkColor2)
-        drawShadow(-2.dp, -2.dp, 5.dp, lightColor)
+@Composable
+fun TactilePanel(
+    modifier: Modifier = Modifier,
+    state: TactileSurfaceState = TactileSurfaceState.Raised,
+    color: Color = SurfaceColor,
+    cornerRadius: Dp = 7.dp,
+    padding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.tactileBevel(state, cornerRadius),
+        color = color,
+        shape = RoundedCornerShape(cornerRadius),
+        border = BorderStroke(1.dp, BorderRule.copy(alpha = 0.9f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.padding(padding), content = content)
     }
 }
 
-fun Modifier.neumorphicInset(
-    cornerRadius: Dp = 16.dp,
-    lightColor: Color = Color(0x66FFFFFF),
-    darkColor: Color = Color(0x1A000000)
-) = this.drawBehind {
-    val strokeWidth = 3.dp.toPx()
-    val cornerPx = cornerRadius.toPx()
-    
-    drawRoundRect(
-        color = darkColor,
-        size = size,
-        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx)
-    )
-    
-    drawRoundRect(
-        color = lightColor,
-        topLeft = androidx.compose.ui.geometry.Offset(strokeWidth/2, strokeWidth/2),
-        size = size.copy(width = size.width - strokeWidth, height = size.height - strokeWidth),
-        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx)
-    )
+@Composable
+fun TactileKey(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    cornerRadius: Dp = 6.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val nudge by animateDpAsState(if (pressed) 1.dp else 0.dp, label = "tactile-key-nudge")
+    val state = when {
+        pressed -> TactileSurfaceState.Pressed
+        selected -> TactileSurfaceState.Selected
+        else -> TactileSurfaceState.Raised
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = modifier
+            .padding(top = nudge, start = nudge)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .tactileBevel(state, cornerRadius),
+        shape = RoundedCornerShape(cornerRadius),
+        color = when {
+            !enabled -> SurfaceInset.copy(alpha = 0.65f)
+            selected -> AccentSoftColor
+            pressed -> SurfaceInset
+            else -> SurfaceColor
+        },
+        contentColor = when {
+            selected -> AccentColor
+            enabled -> MaterialTheme.colorScheme.onSurface
+            else -> MutedColor
+        },
+        border = BorderStroke(1.dp, if (selected) AccentColor else BorderRule),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.padding(contentPadding), content = content)
+    }
 }
+
+// Compatibility wrappers for untouched legacy surfaces.
+fun Modifier.neumorphicRaised(cornerRadius: Dp = 7.dp, lightColor1: Color = HighlightEdge, lightColor2: Color = HighlightEdge, darkColor1: Color = ShadowEdge, darkColor2: Color = ShadowEdge) =
+    tactileBevel(TactileSurfaceState.Raised, cornerRadius, lightColor1, darkColor1)
+
+fun Modifier.neumorphicFlat(cornerRadius: Dp = 7.dp, lightColor: Color = HighlightEdge, darkColor1: Color = ShadowEdge, darkColor2: Color = ShadowEdge) =
+    tactileBevel(TactileSurfaceState.Flat, cornerRadius, lightColor, darkColor1)
+
+fun Modifier.neumorphicInset(cornerRadius: Dp = 7.dp, lightColor: Color = HighlightEdge, darkColor: Color = ShadowEdge) =
+    tactileBevel(TactileSurfaceState.Inset, cornerRadius, lightColor, darkColor)

@@ -134,6 +134,9 @@ import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SignalBlue
 import com.example.ui.theme.SurfaceColor
 import com.example.ui.theme.SurfaceInset
+import com.example.ui.theme.TactileKey
+import com.example.ui.theme.TactilePanel
+import com.example.ui.theme.TactileSurfaceState
 import com.example.ui.theme.WarmHighlight
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1184,10 +1187,14 @@ private fun VaultStatusBanner(
     onConnect: () -> Unit,
     onUsePrivate: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).background(SurfaceColor, RoundedCornerShape(8.dp)).border(1.dp, BorderRule, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         Icon(if (isExternal) Icons.Default.FolderOpen else Icons.Default.Lock, contentDescription = null, tint = SignalBlue)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
@@ -1209,6 +1216,7 @@ private fun VaultStatusBanner(
             modifier = Modifier.testTag(if (isExternal) "vault_use_private" else "vault_connect")
         ) {
             Text(if (isExternal) "改为私有" else "连接外部")
+            }
         }
     }
 }
@@ -1400,14 +1408,14 @@ private fun ActionWorkspaceCard(
     onEditDomains: () -> Unit,
     onSource: (DocumentEntity) -> Unit
 ) {
-    Card(
-        onClick = onOpen,
+    TactilePanel(
         modifier = Modifier.width(270.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceColor),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule),
-        shape = RoundedCornerShape(8.dp)
+        padding = PaddingValues(0.dp)
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     task.title,
@@ -1853,16 +1861,29 @@ private fun MarkdownRow(doc: DocumentEntity, onClick: () -> Unit, onLongClick: (
 
 @Composable
 private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.ImageVector>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(SurfaceInset, RoundedCornerShape(8.dp)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        labels.forEachIndexed { index, label ->
-            Row(
-                modifier = Modifier.weight(1f).height(42.dp).background(if (selected == index) SurfaceColor else Color.Transparent, RoundedCornerShape(6.dp)).clickable { onSelect(index) },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(icons[index], contentDescription = null, modifier = Modifier.size(17.dp), tint = if (selected == index) AccentColor else MutedColor)
-                Spacer(Modifier.width(4.dp))
-                Text(label, color = if (selected == index) FgColor else MutedColor, fontWeight = if (selected == index) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        state = TactileSurfaceState.Raised,
+        padding = PaddingValues(2.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            labels.forEachIndexed { index, label ->
+                TactileKey(
+                    onClick = { onSelect(index) },
+                    selected = selected == index,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(icons[index], contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
             }
         }
     }

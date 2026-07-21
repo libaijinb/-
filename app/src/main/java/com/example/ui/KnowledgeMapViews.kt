@@ -109,6 +109,9 @@ import com.example.ui.theme.FgColor
 import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SignalBlue
 import com.example.ui.theme.SurfaceColor
+import com.example.ui.theme.MapGlass
+import com.example.ui.theme.TactileSurfaceState
+import com.example.ui.theme.tactileBevel
 import com.example.ui.theme.WarmHighlight
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -706,16 +709,11 @@ private fun mindNodeHit(node: MindMapVisualNode, point: Offset): Boolean =
 
 private fun mindMapNodeColor(node: MarkdownMindNode): Color = when (node.type) {
     MarkdownMindNodeType.ROOT -> AccentColor
-    MarkdownMindNodeType.FOLDER -> when (kotlin.math.abs(node.title.hashCode()) % 4) {
-        0 -> SignalBlue
-        1 -> WarmHighlight
-        2 -> AccentColor
-        else -> DangerColor
-    }
+    MarkdownMindNodeType.FOLDER -> Fg2Color
     MarkdownMindNodeType.FILE -> SignalBlue
     MarkdownMindNodeType.HEADING -> AccentColor
     MarkdownMindNodeType.LIST_ITEM -> WarmHighlight
-    MarkdownMindNodeType.CODE -> DangerColor
+    MarkdownMindNodeType.CODE -> Fg2Color
     MarkdownMindNodeType.PARAGRAPH -> MutedColor
 }
 
@@ -897,8 +895,9 @@ private fun MapCanvasShell(
         content()
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
-                color = SurfaceColor.copy(alpha = 0.96f),
-                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.tactileBevel(TactileSurfaceState.Raised, 7.dp),
+                color = MapGlass,
+                shape = RoundedCornerShape(7.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule)
             ) {
                 Row(
@@ -935,8 +934,8 @@ private fun MapCanvasShell(
                     .fillMaxWidth()
                     .padding(10.dp)
                     .testTag("map_selected_node"),
-                color = SurfaceColor,
-                shape = RoundedCornerShape(8.dp),
+                color = MapGlass,
+                shape = RoundedCornerShape(7.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule)
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -964,9 +963,9 @@ fun TodayMindMap(
     }
     val sourceNames = remember(documents) { documents.associate { it.id to it.title } }
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 176.dp).testTag("today_mind_map"),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 176.dp).testTag("today_mind_map").tactileBevel(TactileSurfaceState.Raised, 7.dp),
         color = SurfaceColor,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(7.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule)
     ) {
         Row(

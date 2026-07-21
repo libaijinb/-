@@ -15,6 +15,24 @@ import java.util.zip.ZipOutputStream
 
 class StudyMindMapTest {
     @Test
+    fun markdownIntroUnderSyntheticSectionIsNotPromotedToHeading() {
+        val source = StructuredSource(
+            "Demo",
+            "text/markdown",
+            listOf(
+                SourceBlock("title", "heading", "完整学习手册", 1),
+                SourceBlock("intro", "paragraph", "讲师与学习建议"),
+                SourceBlock("chapter", "heading", "第一篇：基础认知", 1),
+                SourceBlock("section", "heading", "1.1 入门", 2)
+            )
+        )
+        val markdown = StudyMindMapGenerator.generateMarkdown(source, "digest", 1)
+        val result = StudyMindMapGenerator.validate(markdown, source)
+
+        assertTrue(result.structureErrors.joinToString("\n"), result.isComplete)
+    }
+
+    @Test
     fun markdownPreservesEveryAnchorAndContent() {
         val source = StructuredSource(
             "Demo",
@@ -202,5 +220,7 @@ class StudyMindMapTest {
         assertTrue(html.contains("dblclick.zoom"))
         assertTrue(html.contains("cancelPendingFits"))
         assertTrue(html.contains("touchstart"))
+        assertTrue(!html.contains("getUsedAssets"))
+        assertTrue(!html.contains("loadJS"))
     }
 }

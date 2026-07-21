@@ -1370,8 +1370,8 @@ private fun StudyLearningScreen(
     var studyWebView by remember(document.id) { mutableStateOf<WebView?>(null) }
     val sourcePath = document.sourceAttachmentPath ?: artifact?.sourceAttachmentPath
 
-    LaunchedEffect(artifact?.reviewHtmlPath) {
-        artifact?.takeIf { it.status == "ready" }?.let(viewModel::loadStudyHtml)
+    LaunchedEffect(artifact?.status, artifact?.mindmapMarkdownPath, artifact?.reviewHtmlPath) {
+        artifact?.let(viewModel::loadStudyHtml)
     }
 
     LaunchedEffect(tab, html, studyWebView) {
@@ -1397,7 +1397,14 @@ private fun StudyLearningScreen(
                         Text(document.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Text("原资料驱动学习页", color = MutedColor, fontSize = 10.sp)
                     }
-                    artifact?.let { Text("覆盖率 ${it.coveragePercent}%", color = if (it.coveragePercent == 100) EmeraldAccent else DangerColor, fontSize = 11.sp) }
+                    artifact?.let {
+                        val isReady = it.status == "ready"
+                        Text(
+                            if (isReady) "覆盖率 ${it.coveragePercent}%" else "结构校验失败",
+                            color = if (isReady && it.coveragePercent == 100) EmeraldAccent else DangerColor,
+                            fontSize = 11.sp
+                        )
+                    }
                     IconButton(
                         onClick = { viewModel.generateStudyArtifact(document) },
                         enabled = generation !is StudyGenerationState.Running

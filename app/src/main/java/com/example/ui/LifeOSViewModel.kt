@@ -1261,11 +1261,14 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 val html = StudyExperienceHtml.render(markdown, title)
-                artifact.reviewHtmlPath?.let { vaultManager.writeText(it, html, "text/html").getOrThrow() }
-                if (!savedIsValid) {
+                val htmlPath = artifact.reviewHtmlPath
+                    ?: artifact.mindmapMarkdownPath?.removeSuffix(".md")?.plus(".html")
+                htmlPath?.let { vaultManager.writeText(it, html, "text/html").getOrThrow() }
+                if (!savedIsValid || artifact.status != "ready" || artifact.reviewHtmlPath != htmlPath) {
                     val coverage = StudyMindMapGenerator.validate(markdown, source)
                     repository.upsertStudyArtifact(
                         artifact.copy(
+                            reviewHtmlPath = htmlPath,
                             status = "ready",
                             coveragePercent = coverage.coveragePercent,
                             missingSourceAnchors = coverage.missingAnchors.joinToString(","),

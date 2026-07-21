@@ -167,7 +167,7 @@ object StudyMindMapGenerator {
     private fun findHeadingPlacement(lines: List<String>, anchorId: String): HeadingPlacement? {
         val anchorLine = lines.indexOfFirst { it.contains("[$anchorId]") }
         if (anchorLine < 0) return null
-        for (lineIndex in anchorLine downTo maxOf(0, anchorLine - 2)) {
+        for (lineIndex in anchorLine downTo maxOf(0, anchorLine - 1)) {
             val line = lines[lineIndex]
             val match = Regex("^\\s{0,3}(#{1,6})\\s+.+").find(line)
             if (match != null) return HeadingPlacement(lineIndex, match.groupValues[1].length)

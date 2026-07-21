@@ -147,11 +147,16 @@ object DocumentParser {
     }
 
     private fun parseText(text: String, title: String, mimeType: String): StructuredSource {
+        val isMarkdown = mimeType.contains("markdown", ignoreCase = true)
         val blocks = text.replace("\r\n", "\n").split('\n').mapIndexedNotNull { index, line ->
             if (line.isBlank()) null else {
                 val hashes = line.takeWhile { it == '#' }.length
                 val value = line.drop(hashes).trim()
-                val inferredLevel = if (hashes > 0) hashes else inferHeadingLevel(value)
+                val inferredLevel = when {
+                    hashes > 0 -> hashes
+                    isMarkdown -> 0
+                    else -> inferHeadingLevel(value)
+                }
                 SourceBlock("p-${index + 1}", if (inferredLevel > 0) "heading" else "paragraph", value, inferredLevel, null)
             }
         }

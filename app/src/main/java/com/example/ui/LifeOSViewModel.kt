@@ -14,7 +14,9 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.*
@@ -1214,7 +1216,9 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 vaultManager.write(markdownPath, markdown).getOrThrow()
                 _studyGeneration.value = StudyGenerationState.Running("生成复习页面", 90)
-                vaultManager.writeText(htmlPath, StudyExperienceHtml.render(markdown, document.title), "text/html").getOrThrow()
+                val renderedHtml = StudyExperienceHtml.render(markdown, document.title)
+                vaultManager.writeText(htmlPath, renderedHtml, "text/html").getOrThrow()
+                _studyHtml.value = renderedHtml
                 val ready = StudyArtifactEntity(
                     sourceDocumentId = document.id,
                     sourceAttachmentPath = attachment,
@@ -1240,18 +1244,37 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
             val regenerated = runCatching {
                 val document = repository.getDocumentById(artifact.sourceDocumentId)
                 val title = document?.title ?: "Study material"
+                val bytes = vaultManager.readBytes(artifact.sourceAttachmentPath).getOrNull()
+                    ?: return@runCatching null
+                val source = withContext(Dispatchers.Default) {
+                    DocumentParser.parseBytes(bytes, title, document?.sourceMimeType ?: "text/plain")
+                }
                 val savedMarkdown = artifact.mindmapMarkdownPath
                     ?.let { vaultManager.readText(it).getOrNull() }
                     ?.takeIf { it.isNotBlank() }
-                val markdown = savedMarkdown ?: run {
-                    val bytes = vaultManager.readBytes(artifact.sourceAttachmentPath).getOrNull()
-                        ?: return@runCatching null
-                    val source = DocumentParser.parseBytes(bytes, title, document?.sourceMimeType ?: "text/plain")
-                    StudyMindMapGenerator.generateMarkdown(source, artifact.sourceDigest, artifact.sourceDocumentId)
-                        .also { generated -> artifact.mindmapMarkdownPath?.let { vaultManager.write(it, generated) } }
+                val needsGeneratorUpgrade = savedMarkdown?.contains("generator_version: 1") == true
+                val savedIsValid = !needsGeneratorUpgrade &&
+                    savedMarkdown?.let { StudyMindMapGenerator.validate(it, source).isComplete } == true
+                val markdown = if (savedIsValid) requireNotNull(savedMarkdown) else {
+                    StudyMindMapGenerator.generateMarkdown(source, artifact.sourceDigest, artifact.sourceDocumentId).also { generated ->
+                        artifact.mindmapMarkdownPath?.let { vaultManager.write(it, generated).getOrThrow() }
+                    }
                 }
                 val html = StudyExperienceHtml.render(markdown, title)
-                artifact.reviewHtmlPath?.let { vaultManager.writeText(it, html, "text/html") }
+                artifact.reviewHtmlPath?.let { vaultManager.writeText(it, html, "text/html").getOrThrow() }
+                if (!savedIsValid) {
+                    val coverage = StudyMindMapGenerator.validate(markdown, source)
+                    repository.upsertStudyArtifact(
+                        artifact.copy(
+                            status = "ready",
+                            coveragePercent = coverage.coveragePercent,
+                            missingSourceAnchors = coverage.missingAnchors.joinToString(","),
+                            sourceIndex = source.anchors.joinToString(","),
+                            errorMessage = null,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
                 html
             }.getOrNull()
             _studyHtml.value = regenerated ?: artifact.reviewHtmlPath?.let { vaultManager.readText(it).getOrNull() }

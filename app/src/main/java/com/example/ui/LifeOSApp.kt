@@ -1398,6 +1398,12 @@ private fun StudyLearningScreen(
                         Text("原资料驱动学习页", color = MutedColor, fontSize = 10.sp)
                     }
                     artifact?.let { Text("覆盖率 ${it.coveragePercent}%", color = if (it.coveragePercent == 100) EmeraldAccent else DangerColor, fontSize = 11.sp) }
+                    IconButton(
+                        onClick = { viewModel.generateStudyArtifact(document) },
+                        enabled = generation !is StudyGenerationState.Running
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "重新生成思维导图")
+                    }
                 }
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     listOf("思维导图", "复习页面", "来源").forEachIndexed { index, label ->
@@ -1430,10 +1436,13 @@ private fun StudyLearningScreen(
                                   settings.allowFileAccess = true
                                   settings.allowContentAccess = false
                                   settings.allowFileAccessFromFileURLs = true
-                                  settings.allowUniversalAccessFromFileURLs = false
-                                  settings.blockNetworkLoads = true
-                                settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                   settings.allowUniversalAccessFromFileURLs = false
+                                   settings.blockNetworkLoads = true
+                                   settings.setSupportZoom(false)
+                                   settings.builtInZoomControls = false
+                                   settings.displayZoomControls = false
+                                   settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                                   setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             }
                         },
                           update = { webView ->

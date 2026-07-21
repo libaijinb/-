@@ -22,14 +22,21 @@ data class StructuredSource(
 
 data class CoverageResult(
     val coveragePercent: Int,
-    val missingAnchors: List<String>
+    val missingAnchors: List<String>,
+    val structureErrors: List<String> = emptyList()
 ) {
-    val isComplete: Boolean get() = missingAnchors.isEmpty() && coveragePercent == 100
+    val isComplete: Boolean get() = missingAnchors.isEmpty() && structureErrors.isEmpty() && coveragePercent == 100
 }
 
 object StudyMindMapGenerator {
     fun generateMarkdown(source: StructuredSource, digest: String, documentId: Int): String {
-        val title = source.title.ifBlank { "Study material" }
+        val markdownRoot = source.blocks.firstOrNull()?.takeIf {
+            source.mimeType.contains("markdown", ignoreCase = true) && it.kind == "heading" && it.level == 1
+        }
+        val title = markdownRoot?.text?.takeIf { it.isNotBlank() } ?: source.title.ifBlank { "Study material" }
+        val hasExplicitMajorHeadings = source.blocks.any {
+            it.id != markdownRoot?.id && it.kind == "heading" && it.level == 1
+        }
         return buildString {
             appendLine("---")
             appendLine("type: study_mindmap")
@@ -37,11 +44,12 @@ object StudyMindMapGenerator {
             appendLine("source_attachment: \"${source.title.replace("\"", "\\\"")}\"")
             appendLine("source_digest: $digest")
             appendLine("coverage_percent: 100")
-            appendLine("generator_version: 1")
+            appendLine("generator_version: 2")
             appendLine("status: ready")
             appendLine("---")
             appendLine()
             appendLine("# ${escapeHeading(title)}")
+            markdownRoot?.let { appendLine("<!-- [${it.id}] -->") }
             appendLine()
             appendLine("> 原始资料完整结构化投影。每个叶节点保留原文内容与来源锚点。")
             appendLine()
@@ -49,11 +57,12 @@ object StudyMindMapGenerator {
             var hasStructuredHeading = false
             var activeMajorNumber: String? = null
             source.blocks.forEach { block ->
+                if (block.id == markdownRoot?.id) return@forEach
                 if (block.kind == "heading") {
                     hasStructuredHeading = true
                     val numberParts = headingNumberParts(block.text)
                     val majorNumber = numberParts?.firstOrNull()
-                    if (numberParts != null && numberParts.size > 1 && majorNumber != activeMajorNumber) {
+                    if (!hasExplicitMajorHeadings && numberParts != null && numberParts.size > 1 && majorNumber != activeMajorNumber) {
                         appendLine("## 第${majorNumber}章")
                         appendLine()
                         activeMajorNumber = majorNumber
@@ -90,7 +99,7 @@ object StudyMindMapGenerator {
         val missing = source.anchors.filterNot { markdown.contains("[$it]") }
         val covered = source.anchors.size - missing.size
         val percent = if (source.anchors.isEmpty()) 100 else (covered * 100 / source.anchors.size)
-        return CoverageResult(percent, missing)
+        return CoverageResult(percent, missing, validateStructure(markdown, source, missing))
     }
 
     fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
@@ -104,6 +113,81 @@ object StudyMindMapGenerator {
             ?.groupValues
             ?.getOrNull(1)
             ?.split('.')
+
+    private fun validateStructure(
+        markdown: String,
+        source: StructuredSource,
+        missingAnchors: List<String>
+    ): List<String> {
+        if (source.blocks.isEmpty()) return emptyList()
+        val errors = mutableListOf<String>()
+        val positions = source.blocks.map { block -> markdown.indexOf("[${block.id}]") }
+        if (positions.filter { it >= 0 }.zipWithNext().any { (first, second) -> second <= first }) {
+            errors += "Source anchors are not in their original order"
+        }
+        source.blocks.filterNot { it.id in missingAnchors }.forEach { block ->
+            if (markdown.countOccurrences("[${block.id}]") != 1) {
+                errors += "Source anchor ${block.id} must appear exactly once"
+            }
+        }
+
+        val lines = markdown.lines()
+        val sourceHeadings = source.blocks.filter { it.kind == "heading" }
+        source.blocks.filterNot { it.kind == "heading" || it.id in missingAnchors }.forEach { block ->
+            if (findHeadingPlacement(lines, block.id) != null) {
+                errors += "Content ${block.id} was promoted to a heading"
+            }
+        }
+        val placements = sourceHeadings.mapNotNull { block ->
+            findHeadingPlacement(lines, block.id)?.let { block.id to it }
+                ?: run {
+                    if (block.id !in missingAnchors) errors += "Heading ${block.id} is not a Markdown heading"
+                    null
+                }
+        }.toMap()
+        placements.entries.groupBy { it.value.lineIndex }.values.filter { it.size > 1 }.forEach {
+            errors += "Multiple source headings were merged into one node"
+        }
+
+        sourceHeadings.forEachIndexed { index, block ->
+            if (block.level <= 1) return@forEachIndexed
+            val current = placements[block.id] ?: return@forEachIndexed
+            val expectedParent = sourceHeadings.take(index).asReversed().firstOrNull { it.level < block.level }?.id
+            val actualParent = sourceHeadings.take(index).asReversed().firstOrNull { previous ->
+                val placement = placements[previous.id]
+                placement != null && placement.level < current.level
+            }?.id
+            if (expectedParent != actualParent) {
+                errors += "Heading ${block.id} changed parent"
+            }
+        }
+        return errors.distinct()
+    }
+
+    private fun findHeadingPlacement(lines: List<String>, anchorId: String): HeadingPlacement? {
+        val anchorLine = lines.indexOfFirst { it.contains("[$anchorId]") }
+        if (anchorLine < 0) return null
+        for (lineIndex in anchorLine downTo maxOf(0, anchorLine - 2)) {
+            val line = lines[lineIndex]
+            val match = Regex("^\\s{0,3}(#{1,6})\\s+.+").find(line)
+            if (match != null) return HeadingPlacement(lineIndex, match.groupValues[1].length)
+            if (lineIndex != anchorLine && line.isNotBlank() && !line.trim().startsWith("<!--")) return null
+        }
+        return null
+    }
+
+    private fun String.countOccurrences(value: String): Int {
+        var count = 0
+        var start = 0
+        while (true) {
+            val index = indexOf(value, start)
+            if (index < 0) return count
+            count += 1
+            start = index + value.length
+        }
+    }
+
+    private data class HeadingPlacement(val lineIndex: Int, val level: Int)
 }
 
 private object LegacyStudyReviewHtml {

@@ -584,6 +584,8 @@ object AiApiClient {
             concise title only from the supplied source. This structural title must not introduce outside facts.
             Preserve every definition, example, formula, number, step, image marker and source anchor.
             Do not add facts. Do not summarize away details. Every anchor must appear literally exactly once.
+            Preserve the original source order and heading parent-child relationships. Never put a Markdown heading
+            inside a list item. Keep each heading anchor on its heading line or the immediately following line.
             Leaf nodes must contain the complete source-backed explanation, not title-only keywords.
             Keep the original order. Output Markdown only, with no fenced code block and no commentary.
             Title: $sourceTitle

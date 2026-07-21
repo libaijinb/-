@@ -49,6 +49,45 @@ class StudyMindMapTest {
     }
 
     @Test
+    fun markdownParserKeepsOrderedListsAsContent() {
+        val markdown = """
+            # Demo
+            ## 3.2 言谈模仿法
+            ### 三阶练习法
+            1. 第一段
+            2. 第二段
+            3. 第三段
+        """.trimIndent()
+
+        val source = DocumentParser.parseBytes(markdown.toByteArray(), "Demo", "text/markdown")
+
+        assertEquals(listOf("heading", "heading", "heading", "paragraph", "paragraph", "paragraph"), source.blocks.map { it.kind })
+        assertEquals(listOf(1, 2, 3, 0, 0, 0), source.blocks.map { it.level })
+    }
+
+    @Test
+    fun markdownFallbackUsesDocumentHeadingAsRootWithoutDuplicateChapters() {
+        val source = StructuredSource(
+            "demo.md",
+            "text/markdown",
+            listOf(
+                SourceBlock("title", "heading", "完整学习手册", 1),
+                SourceBlock("part-1", "heading", "第一篇：基础", 1),
+                SourceBlock("section-11", "heading", "1.1 入门", 2),
+                SourceBlock("part-2", "heading", "第二篇：进阶", 1),
+                SourceBlock("section-21", "heading", "2.1 实践", 2)
+            )
+        )
+
+        val markdown = StudyMindMapGenerator.generateMarkdown(source, "digest", 1)
+
+        assertEquals(1, Regex("(?m)^# 完整学习手册$").findAll(markdown).count())
+        assertTrue(!markdown.contains("## 第1章"))
+        assertTrue(!markdown.contains("## 第2章"))
+        assertTrue(StudyMindMapGenerator.validate(markdown, source).isComplete)
+    }
+
+    @Test
     fun missingAnchorIsNotReady() {
         val source = StructuredSource("Demo", "text/plain", listOf(SourceBlock("a", "paragraph", "A"), SourceBlock("b", "paragraph", "B")))
         val result = StudyMindMapGenerator.validate("# Demo\n##### [a] A", source)
@@ -92,6 +131,62 @@ class StudyMindMapTest {
     }
 
     @Test
+    fun structureValidationRejectsHeadingNestedInsidePreviousList() {
+        val source = StructuredSource(
+            "Demo",
+            "text/markdown",
+            listOf(
+                SourceBlock("chapter", "heading", "第三篇", 1),
+                SourceBlock("section-31", "heading", "3.1 镜像法", 2),
+                SourceBlock("practice", "paragraph", "3. 进阶方向"),
+                SourceBlock("section-32", "heading", "3.2 言谈模仿法", 2),
+                SourceBlock("method", "heading", "三阶练习法", 3),
+                SourceBlock("stage-1", "paragraph", "第一段")
+            )
+        )
+        val malformed = """
+            # Demo
+            ## 第三篇 <!-- [chapter] -->
+            ### 3.1 镜像法 <!-- [section-31] -->
+            ## 3. 进阶方向
+            <!-- [practice] -->
+            ### 3.2 言谈模仿法 <!-- [section-32] -->
+            #### 三阶练习法 <!-- [method] -->
+            - 第一段 <!-- [stage-1] -->
+        """.trimIndent()
+
+        val result = StudyMindMapGenerator.validate(malformed, source)
+
+        assertEquals(100, result.coveragePercent)
+        assertTrue(result.structureErrors.any { it.contains("promoted to a heading") })
+        assertTrue(result.structureErrors.isNotEmpty())
+        assertTrue(!result.isComplete)
+    }
+
+    @Test
+    fun deterministicFallbackPreservesHeadingParents() {
+        val source = StructuredSource(
+            "Demo",
+            "text/markdown",
+            listOf(
+                SourceBlock("chapter", "heading", "第三篇", 1),
+                SourceBlock("section-31", "heading", "3.1 镜像法", 2),
+                SourceBlock("practice", "paragraph", "3. 进阶方向"),
+                SourceBlock("section-32", "heading", "3.2 言谈模仿法", 2),
+                SourceBlock("method", "heading", "三阶练习法", 3),
+                SourceBlock("stage-1", "paragraph", "第一段")
+            )
+        )
+
+        val markdown = StudyMindMapGenerator.generateMarkdown(source, "digest", 1)
+        val result = StudyMindMapGenerator.validate(markdown, source)
+
+        assertTrue(result.isComplete)
+        assertTrue(markdown.indexOf("### 3.2 言谈模仿法") < markdown.indexOf("#### 三阶练习法"))
+        assertTrue(markdown.indexOf("#### 三阶练习法") < markdown.indexOf("- 第一段"))
+    }
+
+    @Test
     fun studyExperienceUsesBundledMarkmapAndReferenceReviewLayout() {
         val html = StudyExperienceHtml.render("# Demo\n\n## Chapter\n\n- Complete content", "Demo")
 
@@ -104,5 +199,8 @@ class StudyMindMapTest {
         assertTrue(html.contains("Markdown 思维导图源"))
         assertTrue(html.contains("id=\"tocOverlay\""))
         assertTrue(html.contains("docx export · ai study review"))
+        assertTrue(html.contains("dblclick.zoom"))
+        assertTrue(html.contains("cancelPendingFits"))
+        assertTrue(html.contains("touchstart"))
     }
 }

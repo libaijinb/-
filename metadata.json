@@ -1,0 +1,6 @@
+{
+  "name": "LifeOS Mentor",
+  "description": "AI-powered personal growth, document extraction, and learning supervisor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

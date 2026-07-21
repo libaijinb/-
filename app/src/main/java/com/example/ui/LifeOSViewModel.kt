@@ -207,6 +207,18 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun usePrivateVault() {
+        viewModelScope.launch {
+            _vaultMessage.value = "正在复制知识库并切换到私有存储"
+            vaultManager.switchToInternalVault()
+                .onSuccess {
+                    refreshVaultIndex(showMessage = false)
+                    _vaultMessage.value = "已切换到私有存储，新生成文件不会出现在最近文件；原外部文件仍保留"
+                }
+                .onFailure { _vaultMessage.value = "切换私有存储失败：${it.localizedMessage}" }
+        }
+    }
+
     fun indexVault() {
         viewModelScope.launch {
             refreshVaultIndex(showMessage = false)

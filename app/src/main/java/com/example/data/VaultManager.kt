@@ -130,6 +130,30 @@ class VaultManager(private val context: Context) {
         _status.value = currentStatus()
     }
 
+    suspend fun switchToInternalVault(): Result<VaultStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            configuredTreeUri()?.let { treeUri ->
+                val root = requireNotNull(DocumentFile.fromTreeUri(context, treeUri)) {
+                    "External vault is unavailable"
+                }
+                copyExternalTree(root, internalRoot)
+                require(preferences.edit().remove(KEY_TREE_URI).commit()) {
+                    "Unable to switch to private storage"
+                }
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+            }
+            ensureInternalStructure()
+            currentStatus().also { _status.value = it }
+        }.onFailure { error ->
+            _status.value = currentStatus().copy(lastError = error.localizedMessage)
+        }
+    }
+
     suspend fun write(relativePath: String, markdown: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = normalizePath(relativePath)
@@ -328,6 +352,25 @@ class VaultManager(private val context: Context) {
             current = child
         }
         return current
+    }
+
+    private fun copyExternalTree(source: DocumentFile, target: File) {
+        if (source.isDirectory) {
+            require(target.mkdirs() || target.isDirectory) { "Unable to create private vault directory" }
+            source.listFiles().forEach { child ->
+                val name = child.name.orEmpty()
+                require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name) {
+                    "Invalid vault file name"
+                }
+                copyExternalTree(child, File(target, name))
+            }
+        } else if (source.isFile) {
+            target.parentFile?.mkdirs()
+            context.contentResolver.openInputStream(source.uri).use { input ->
+                requireNotNull(input) { "Unable to read ${source.name.orEmpty()}" }
+                target.outputStream().use(input::copyTo)
+            }
+        }
     }
 
     private fun scanInternal(root: File, current: File): List<VaultMarkdownFile> =

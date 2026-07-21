@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Psychology
@@ -218,13 +219,13 @@ fun TodayWorkspaceScreen(
                 )
             }
 
-            if (!vaultStatus.isExternal) {
-                item {
-                    VaultStatusBanner(
-                        location = vaultStatus.location,
-                        onConnect = { vaultPicker.launch(null) }
-                    )
-                }
+            item {
+                VaultStatusBanner(
+                    isExternal = vaultStatus.isExternal,
+                    location = vaultStatus.location,
+                    onConnect = { vaultPicker.launch(null) },
+                    onUsePrivate = viewModel::usePrivateVault
+                )
             }
 
             item { SectionHeading("今日思维导图", "完整结构") { viewModel.openLibraryMode(2) } }
@@ -487,8 +488,16 @@ fun LibraryWorkspaceScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { vaultPicker.launch(null) }, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Default.Sync, contentDescription = "连接 Markdown 文件夹")
+                IconButton(
+                    onClick = {
+                        if (vaultStatus.isExternal) viewModel.usePrivateVault() else vaultPicker.launch(null)
+                    },
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        if (vaultStatus.isExternal) Icons.Default.Lock else Icons.Default.Sync,
+                        contentDescription = if (vaultStatus.isExternal) "改为应用私有存储" else "连接 Markdown 文件夹"
+                    )
                 }
             }
             WorkspaceModeSwitcher(
@@ -511,8 +520,13 @@ fun LibraryWorkspaceScreen(
                 eyebrow = if (vaultStatus.isExternal) "已连接 · ${vaultStatus.location}" else "App 私有 Markdown",
                 title = "知识库",
                 actions = {
-                    IconButton(onClick = { vaultPicker.launch(null) }) {
-                        Icon(Icons.Default.Sync, contentDescription = "连接 Markdown 文件夹")
+                    IconButton(onClick = {
+                        if (vaultStatus.isExternal) viewModel.usePrivateVault() else vaultPicker.launch(null)
+                    }) {
+                        Icon(
+                            if (vaultStatus.isExternal) Icons.Default.Lock else Icons.Default.Sync,
+                            contentDescription = if (vaultStatus.isExternal) "改为应用私有存储" else "连接 Markdown 文件夹"
+                        )
                     }
                     IconButton(onClick = if (mode == 1) onAddInsightClick else onImportClick) {
                         Icon(Icons.Default.Add, contentDescription = if (mode == 1) "添加认知" else "导入文档")
@@ -1123,18 +1137,38 @@ private fun SectionHeading(title: String, action: String? = null, onAction: (() 
 }
 
 @Composable
-private fun VaultStatusBanner(location: String, onConnect: () -> Unit) {
+private fun VaultStatusBanner(
+    isExternal: Boolean,
+    location: String,
+    onConnect: () -> Unit,
+    onUsePrivate: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).background(SurfaceColor, RoundedCornerShape(8.dp)).border(1.dp, BorderRule, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.FolderOpen, contentDescription = null, tint = SignalBlue)
+        Icon(if (isExternal) Icons.Default.FolderOpen else Icons.Default.Lock, contentDescription = null, tint = SignalBlue)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text("App 内 Markdown", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-            Text(location, color = MutedColor, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (isExternal) "公共知识库" else "应用私有存储",
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                if (isExternal) "$location · 新文件会出现在系统最近文件" else "新文件不会出现在系统最近文件",
+                color = MutedColor,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        TextButton(onClick = onConnect, modifier = Modifier.testTag("vault_connect")) { Text("连接") }
+        TextButton(
+            onClick = if (isExternal) onUsePrivate else onConnect,
+            modifier = Modifier.testTag(if (isExternal) "vault_use_private" else "vault_connect")
+        ) {
+            Text(if (isExternal) "改为私有" else "连接外部")
+        }
     }
 }
 

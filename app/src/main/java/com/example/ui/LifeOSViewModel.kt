@@ -1421,6 +1421,19 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateTaskDetails(task: LearningTaskEntity, title: String, description: String, dueDate: String, estimatedMinutes: Int) {
+        viewModelScope.launch {
+            val updated = task.copy(
+                title = title,
+                description = description,
+                dueDate = dueDate,
+                estimatedMinutes = estimatedMinutes
+            )
+            repository.updateLearningTask(updated)
+            persistTask(updated, repository.getDocumentById(updated.linkedDocId))
+        }
+    }
+
     fun deleteTask(task: LearningTaskEntity) {
         viewModelScope.launch {
             repository.deleteLearningTask(task)

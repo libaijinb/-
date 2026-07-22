@@ -422,6 +422,10 @@ fun TodayWorkspaceScreen(
                 viewModel.toggleTask(task)
                 actionDetail = null
             },
+            onSaveDetails = { title, description, dueDate, minutes ->
+                viewModel.updateTaskDetails(task, title, description, dueDate, minutes)
+                actionDetail = null
+            },
             onEditDomains = {
                 domainEditorTarget = DomainEditorTarget(
                     type = "ACTION",
@@ -1408,6 +1412,10 @@ private fun ActionWorkspaceCard(
     onEditDomains: () -> Unit,
     onSource: (DocumentEntity) -> Unit
 ) {
+    val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+    val isOverdue = !task.isCompleted && task.dueDate.isNotBlank() && task.dueDate < todayStr
+    val accentColor = if (isOverdue) WarmHighlight else AccentColor
+
     TactilePanel(
         modifier = Modifier.width(270.dp),
         padding = PaddingValues(0.dp)
@@ -1422,8 +1430,19 @@ private fun ActionWorkspaceCard(
                     modifier = Modifier.weight(1f),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (isOverdue) WarmHighlight else FgColor
                 )
+                if (isOverdue) {
+                    Box(
+                        modifier = Modifier
+                            .background(DangerColor.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text("逾期", color = DangerColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
                 IconButton(onClick = onEditDomains, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "编辑主要和次要领域", tint = SignalBlue)
                 }
@@ -1433,9 +1452,13 @@ private fun ActionWorkspaceCard(
             }
             if (task.description.isNotBlank()) Text(task.description, color = Fg2Color, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(15.dp), tint = MutedColor)
+                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(15.dp), tint = if (isOverdue) DangerColor else MutedColor)
                 Spacer(Modifier.width(5.dp))
-                Text("${task.estimatedMinutes} 分钟 · ${task.dueDate}", color = MutedColor, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "${task.estimatedMinutes} 分钟 · ${task.dueDate}",
+                    color = if (isOverdue) DangerColor else MutedColor,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
             if (source != null) {
                 TextButton(onClick = { onSource(source) }, contentPadding = PaddingValues(0.dp)) {
@@ -1444,10 +1467,30 @@ private fun ActionWorkspaceCard(
                     Text(source.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Button(onClick = onComplete, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (task.isCompleted) "已完成" else "完成行动")
+            TactileKey(
+                onClick = onComplete,
+                selected = task.isCompleted,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (task.isCompleted) AccentColor else SurfaceColor
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (task.isCompleted) "已完成"
+                        else if (isOverdue) "标记完成"
+                        else "完成行动",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
@@ -1460,6 +1503,7 @@ private fun ActionDetailDialog(
     domains: List<LifeDomainEntity>,
     onDismiss: () -> Unit,
     onComplete: () -> Unit,
+    onSaveDetails: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
     onEditDomains: () -> Unit,
     onRemove: () -> Unit,
     onSource: (DocumentEntity) -> Unit
@@ -1479,6 +1523,15 @@ private fun ActionDetailDialog(
     val primaryName = domainNames[selection.primaryId]?.name ?: "未分类"
     val secondaryNames = selection.secondaryIds.mapNotNull { domainNames[it]?.name }
 
+    var editTitle by rememberSaveable(task.title) { mutableStateOf(task.title) }
+    var editDescription by rememberSaveable(task.description) { mutableStateOf(task.description) }
+    var editDueDate by rememberSaveable(task.dueDate) { mutableStateOf(task.dueDate) }
+    var editMinutes by rememberSaveable(task.estimatedMinutes.toString()) { mutableStateOf(task.estimatedMinutes.toString()) }
+    var isEditing by rememberSaveable { mutableStateOf(false) }
+
+    val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
+    val isOverdue = !task.isCompleted && task.dueDate.isNotBlank() && task.dueDate < todayStr
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1497,7 +1550,13 @@ private fun ActionDetailDialog(
                 Column(
                     modifier = Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState())
                 ) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(if (task.isCompleted) MutedColor else AccentColor))
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(
+                        when {
+                            task.isCompleted -> MutedColor
+                            isOverdue -> DangerColor
+                            else -> AccentColor
+                        }
+                    ))
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1510,14 +1569,16 @@ private fun ActionDetailDialog(
                                 Icon(
                                     if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.TaskAlt,
                                     contentDescription = null,
-                                    tint = AccentColor
+                                    tint = if (isOverdue) DangerColor else AccentColor
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("行动详情", color = AccentColor, style = MaterialTheme.typography.labelLarge)
+                                Text("行动详情", color = if (isOverdue) DangerColor else AccentColor, style = MaterialTheme.typography.labelLarge)
                                 Text(
-                                    if (task.isCompleted) "已完成" else "进行中",
+                                    if (task.isCompleted) "已完成"
+                                    else if (isOverdue) "已逾期 · ${task.dueDate}"
+                                    else "进行中",
                                     color = MutedColor,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -1527,88 +1588,181 @@ private fun ActionDetailDialog(
                             }
                         }
 
-                        Text(task.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("完成标准", color = MutedColor, style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                task.description.ifBlank { "未设置完成标准" },
-                                color = Fg2Color,
-                                style = MaterialTheme.typography.bodyLarge
+                        if (isEditing) {
+                            // --- Editable fields ---
+                            OutlinedTextField(
+                                value = editTitle,
+                                onValueChange = { editTitle = it },
+                                label = { Text("行动标题") },
+                                singleLine = true,
+                                colors = workspaceTextFieldColors(),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ActionDetailMetric(
-                                icon = Icons.Default.Schedule,
-                                label = "预计时长",
-                                value = "${task.estimatedMinutes} 分钟",
-                                modifier = Modifier.weight(1f)
+                            OutlinedTextField(
+                                value = editDescription,
+                                onValueChange = { editDescription = it },
+                                label = { Text("完成标准") },
+                                minLines = 2,
+                                maxLines = 4,
+                                colors = workspaceTextFieldColors(),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            ActionDetailMetric(
-                                icon = Icons.Default.Today,
-                                label = "截止日期",
-                                value = task.dueDate.ifBlank { "未设置" },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("人生领域", color = MutedColor, style = MaterialTheme.typography.labelLarge)
-                            Text("主要 · $primaryName", color = FgColor, fontWeight = FontWeight.Medium)
-                            if (secondaryNames.isNotEmpty()) {
-                                Text("辅助 · ${secondaryNames.joinToString(" · ")}", color = Fg2Color)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = editDueDate,
+                                    onValueChange = { editDueDate = it },
+                                    label = { Text("截止日期") },
+                                    placeholder = { Text("YYYY-MM-DD") },
+                                    singleLine = true,
+                                    colors = workspaceTextFieldColors(),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = editMinutes,
+                                    onValueChange = { editMinutes = it.filter { c -> c.isDigit() } },
+                                    label = { Text("时长(分钟)") },
+                                    singleLine = true,
+                                    colors = workspaceTextFieldColors(),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                        }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                TactileKey(
+                                    onClick = { isEditing = false },
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) { Text("取消编辑") }
+                                TactileKey(
+                                    onClick = {
+                                        val mins = editMinutes.toIntOrNull() ?: task.estimatedMinutes
+                                        onSaveDetails(editTitle, editDescription, editDueDate, mins)
+                                        isEditing = false
+                                    },
+                                    selected = true,
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) { Text("保存修改") }
+                            }
+                        } else {
+                            // --- Display mode ---
+                            Text(task.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
 
-                        if (source != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(SurfaceInset, RoundedCornerShape(8.dp))
-                                    .clickable { onSource(source) }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Link, contentDescription = null, tint = SignalBlue)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("来源", color = MutedColor, style = MaterialTheme.typography.labelSmall)
-                                    Text(source.title, color = SignalBlue, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("完成标准", color = MutedColor, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    task.description.ifBlank { "未设置完成标准" },
+                                    color = Fg2Color,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ActionDetailMetric(
+                                    icon = Icons.Default.Schedule,
+                                    label = "预计时长",
+                                    value = "${task.estimatedMinutes} 分钟",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ActionDetailMetric(
+                                    icon = Icons.Default.Today,
+                                    label = "截止日期",
+                                    value = task.dueDate.ifBlank { "未设置" },
+                                    modifier = Modifier.weight(1f),
+                                    labelColor = if (isOverdue) DangerColor else MutedColor,
+                                    valueColor = if (isOverdue) DangerColor else FgColor
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("人生领域", color = MutedColor, style = MaterialTheme.typography.labelLarge)
+                                Text("主要 · $primaryName", color = FgColor, fontWeight = FontWeight.Medium)
+                                if (secondaryNames.isNotEmpty()) {
+                                    Text("辅助 · ${secondaryNames.joinToString(" · ")}", color = Fg2Color)
                                 }
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SignalBlue)
                             }
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onEditDomains,
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("标签")
+                            if (source != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SurfaceInset, RoundedCornerShape(8.dp))
+                                        .clickable { onSource(source) }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Link, contentDescription = null, tint = SignalBlue)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("来源", color = MutedColor, style = MaterialTheme.typography.labelSmall)
+                                        Text(source.title, color = SignalBlue, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SignalBlue)
+                                }
                             }
-                            Button(
-                                onClick = onComplete,
-                                modifier = Modifier.weight(1f).height(48.dp)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (task.isCompleted) "恢复" else "完成")
+                                TactileKey(
+                                    onClick = onEditDomains,
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("标签")
+                                    }
+                                }
+                                TactileKey(
+                                    onClick = { isEditing = true },
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("截止时间")
+                                    }
+                                }
                             }
-                        }
-                        TextButton(
-                            onClick = onRemove,
-                            colors = ButtonDefaults.textButtonColors(contentColor = DangerColor),
-                            modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("移出今日工作区")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TactileKey(
+                                    onClick = onComplete,
+                                    selected = task.isCompleted,
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                        Icon(
+                                            if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (task.isCompleted) "恢复" else "完成")
+                                    }
+                                }
+                                TactileKey(
+                                    onClick = onRemove,
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp), tint = DangerColor)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("移出", color = DangerColor)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1622,7 +1776,9 @@ private fun ActionDetailMetric(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labelColor: Color = MutedColor,
+    valueColor: Color = FgColor
 ) {
     Row(
         modifier = modifier
@@ -1634,8 +1790,8 @@ private fun ActionDetailMetric(
         Icon(icon, contentDescription = null, tint = AccentColor, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, color = MutedColor, style = MaterialTheme.typography.labelSmall)
-            Text(value, color = FgColor, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+            Text(label, color = labelColor, style = MaterialTheme.typography.labelSmall)
+            Text(value, color = valueColor, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
         }
     }
 }

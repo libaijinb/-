@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LifeOS · 全功能新拟态原型</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="lifeos-full.css">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <main class="prototype">
+    <div class="phone-shell">
+      <div class="phone">
+        <div class="status-bar">
+          <span class="status-time">9:41</span>
+          <div class="status-icons"><span class="signal">▂▄▆█</span><span class="battery"></span></div>
+        </div>
+        <span class="camera"></span>
+        <div id="app"><div id="screen"></div><nav id="nav" class="bottom-nav"></nav></div>
+        <span class="home-indicator"></span>
+      </div>
+    </div>
+    <div class="prototype-label">LifeOS · Interactive Full Prototype</div>
+  </main>
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast"></div>
+  <script src="lifeos-full.js"></script>
+</body>
+</html>

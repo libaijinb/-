@@ -82,36 +82,51 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                 color = BgColor,
                 tonalElevation = 0.dp,
                 modifier = Modifier
-                    .border(1.dp, BorderRule)
                     .navigationBarsPadding()
             ) {
-                val tabs = listOf(
+                Column {
+                    HorizontalDivider(color = BorderRule)
+                    val tabs = listOf(
                     Triple(Icons.Default.Today, t("今日", "Today", viewModel), "Today"),
                     Triple(Icons.Default.FolderOpen, t("知识库", "Library", viewModel), "Library"),
                     Triple(Icons.Default.Forum, t("对话", "Coach", viewModel), "Coach"),
                     Triple(Icons.Default.History, t("执行", "Execute", viewModel), "Execute")
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 6.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth().height(59.dp).padding(horizontal = 4.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     tabs.forEachIndexed { index, (icon, label, description) ->
-                        TactileKey(
-                            onClick = { viewModel.selectTab(index) },
-                            selected = currentTab == index,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                        val selected = currentTab == index
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(
+                                    if (selected) AccentSoftColor else Color.Transparent,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { viewModel.selectTab(index) }
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(icon, contentDescription = description, modifier = Modifier.size(19.dp))
-                                Text(label, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1)
-                            }
+                            Icon(
+                                icon,
+                                contentDescription = description,
+                                tint = if (selected) AccentColor else MutedColor,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                label,
+                                color = if (selected) AccentColor else MutedColor,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 9.sp,
+                                maxLines = 1
+                            )
                         }
                     }
+                }
                 }
             }
         }

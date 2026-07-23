@@ -3,12 +3,27 @@ package com.example.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.EaseInOutCubic
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +48,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -104,6 +120,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -138,9 +155,14 @@ import com.example.ui.theme.TactileKey
 import com.example.ui.theme.TactilePanel
 import com.example.ui.theme.TactileSurfaceState
 import com.example.ui.theme.WarmHighlight
+import com.example.ui.theme.neumorphicRaised
+import com.example.ui.theme.neumorphicInset
+import com.example.ui.theme.neumorphicFlat
+import com.example.ui.theme.tactileBevel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private data class DomainEditorTarget(
     val type: String,
@@ -180,6 +202,7 @@ fun TodayWorkspaceScreen(
     var capture by rememberSaveable { mutableStateOf("") }
     var showHabitDialog by rememberSaveable { mutableStateOf(false) }
     var showTodayPicker by rememberSaveable { mutableStateOf(false) }
+    var showTodayMindMap by rememberSaveable { mutableStateOf(false) }
     var actionDetail by remember { mutableStateOf<LearningTaskEntity?>(null) }
     var domainEditorTarget by remember { mutableStateOf<DomainEditorTarget?>(null) }
     val workspaceTasks = remember(dailyItems, tasks) {
@@ -210,36 +233,73 @@ fun TodayWorkspaceScreen(
         }
     }
 
-    Scaffold(
+    AnimatedContent(
+        targetState = showTodayMindMap,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(180)) + scaleIn(initialScale = 0.965f, animationSpec = tween(260, easing = EaseInOutCubic)))
+                    .togetherWith(fadeOut(tween(150)) + scaleOut(targetScale = 1.015f, animationSpec = tween(160)))
+            } else {
+                (fadeIn(tween(150)) + scaleIn(initialScale = 1.015f, animationSpec = tween(220, easing = EaseInOutCubic)))
+                    .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.98f, animationSpec = tween(150)))
+            }
+        },
+        label = "today-mind-map-transition"
+    ) { isMindMapVisible ->
+        if (isMindMapVisible) {
+            TodayMindMapWorkspaceScreen(
+                tasks = workspaceTasks,
+                habits = workspaceHabits,
+                insights = workspaceInsights,
+                documents = documents,
+                onBack = { showTodayMindMap = false }
+            )
+        } else Scaffold(
         containerColor = BgColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            Surface(color = BgColor, tonalElevation = 0.dp) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    QuickCaptureBar(
+                        value = capture,
+                        onValueChange = { capture = it },
+                        onSave = {
+                            if (capture.isNotBlank()) {
+                                viewModel.addFlashNote(capture)
+                                capture = ""
+                            }
+                        },
+                        onImport = onImportClick
+                    )
+                }
+            }
+        }
     ) { padding ->
         WorkspaceLazyColumn(Modifier.padding(padding)) {
             item {
-                WorkspaceHeader(
-                    eyebrow = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()),
-                    title = "今天",
-                    actions = {
-                        IconButton(onClick = onImportClick) {
-                            Icon(Icons.Default.Add, contentDescription = "导入文档")
-                        }
-                        IconButton(onClick = onSettingsClick) {
-                            Icon(Icons.Default.Settings, contentDescription = "设置")
-                        }
-                    }
-                )
-            }
-
-            item {
-                VaultStatusBanner(
+                VaultTopLine(
                     isExternal = vaultStatus.isExternal,
                     location = vaultStatus.location,
                     onConnect = { vaultPicker.launch(null) },
                     onUsePrivate = viewModel::usePrivateVault
                 )
             }
+            item {
+                WorkspaceHeader(
+                    eyebrow = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()),
+                    title = "今日工作台",
+                    actions = {
+                        PrototypeIconButton(onClick = onImportClick, contentDescription = "导入文档", tint = AccentColor) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        PrototypeIconButton(onClick = onSettingsClick, contentDescription = "设置") {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                )
+            }
 
-            item { SectionHeading("今日思维导图", "完整结构") { viewModel.openLibraryMode(2) } }
+            item { SectionHeading("今日思维导图", "切换思维导图") { showTodayMindMap = true } }
             item {
                 TodayMindMap(
                     tasks = workspaceTasks,
@@ -247,6 +307,27 @@ fun TodayWorkspaceScreen(
                     insights = workspaceInsights,
                     documents = documents
                 )
+            }
+
+            item {
+                if (dailyAdvice == null) {
+                    EvidenceNote(
+                        title = if (isGeneratingAdvice) "正在整理今日总结" else "今日总结",
+                        body = if (isGeneratingAdvice) "正在读取今天留下的记录、打卡和当前工作区。" else "还没有今日总结。生成后会根据你今天实际留下的内容，说明你做了什么，也会直接指出缺口。",
+                        color = AccentColor,
+                        action = if (isGeneratingAdvice) null else "生成",
+                        onAction = { viewModel.generateWorkspaceDailyAdvice(force = true) }
+                    )
+                } else {
+                    EvidenceNote(
+                        title = "今日总结",
+                        body = dailyAdvice.orEmpty(),
+                        color = AccentColor,
+                        markdownBody = true,
+                        action = "刷新",
+                        onAction = { viewModel.generateWorkspaceDailyAdvice(force = true) }
+                    )
+                }
             }
 
             item { SectionHeading("行动", "查看全部", onOpenReview) }
@@ -259,31 +340,24 @@ fun TodayWorkspaceScreen(
                     )
                 }
             } else {
-                item {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(end = 8.dp)
-                    ) {
-                        items(workspaceTasks, key = { "today-task-${it.id}" }) { task ->
-                            ActionWorkspaceCard(
-                                task = task,
-                                source = documents.firstOrNull { it.id == task.linkedDocId },
-                                onOpen = { actionDetail = task },
-                                onComplete = { viewModel.toggleTask(task) },
-                                onRemove = { viewModel.setInWorkspace("action", task.id, false) },
-                                onEditDomains = {
-                                    domainEditorTarget = DomainEditorTarget(
-                                        type = "ACTION",
-                                        id = task.id,
-                                        title = task.title,
-                                        primaryDomainId = task.primaryDomainId,
-                                        secondaryDomainIds = task.secondaryDomainIds.toDomainIdList()
-                                    )
-                                },
-                                onSource = { source -> onDocClick(source) }
+                items(workspaceTasks, key = { "today-task-${it.id}" }) { task ->
+                    ActionWorkspaceCard(
+                        task = task,
+                        source = documents.firstOrNull { it.id == task.linkedDocId },
+                        onOpen = { actionDetail = task },
+                        onComplete = { viewModel.toggleTask(task) },
+                        onRemove = { viewModel.setInWorkspace("action", task.id, false) },
+                        onEditDomains = {
+                            domainEditorTarget = DomainEditorTarget(
+                                type = "ACTION",
+                                id = task.id,
+                                title = task.title,
+                                primaryDomainId = task.primaryDomainId,
+                                secondaryDomainIds = task.secondaryDomainIds.toDomainIdList()
                             )
-                        }
-                    }
+                        },
+                        onSource = { source -> onDocClick(source) }
+                    )
                 }
             }
 
@@ -345,47 +419,8 @@ fun TodayWorkspaceScreen(
                 )
             }
 
-            item {
-                if (dailyAdvice == null) {
-                    TextButton(
-                        onClick = { viewModel.generateWorkspaceDailyAdvice(force = true) },
-                        enabled = !isGeneratingAdvice,
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
-                    ) {
-                        if (isGeneratingAdvice) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                        } else {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (isGeneratingAdvice) "正在整理今日判断" else "根据最近记录生成今日判断")
-                    }
-                } else {
-                    EvidenceNote(
-                        title = "今日判断",
-                        body = dailyAdvice.orEmpty(),
-                        color = SignalBlue,
-                        expandable = true
-                    )
-                }
-            }
-
-            item { SectionHeading("快速记录") }
-            item {
-                QuickCaptureBar(
-                    value = capture,
-                    onValueChange = { capture = it },
-                    onSave = {
-                        if (capture.isNotBlank()) {
-                            viewModel.addFlashNote(capture)
-                            capture = ""
-                        }
-                    },
-                    onImport = onImportClick
-                )
-            }
             item { Spacer(Modifier.height(16.dp)) }
+        }
         }
     }
 
@@ -519,14 +554,14 @@ fun LibraryWorkspaceScreen(
         Box(Modifier.fillMaxSize().padding(scaffoldPadding)) {
     if (mode >= 2) {
         Column(
-            modifier = Modifier.fillMaxSize().background(BgColor).padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxSize().statusBarsPadding().background(BgColor).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(44.dp),
+                modifier = Modifier.fillMaxWidth().height(36.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("知识库", style = MaterialTheme.typography.headlineMedium, color = FgColor)
+                Text("知识库", style = MaterialTheme.typography.displayMedium, color = FgColor)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (vaultStatus.isExternal) vaultStatus.location else "App Markdown",
@@ -536,15 +571,16 @@ fun LibraryWorkspaceScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(
+                PrototypeIconButton(
                     onClick = {
                         if (vaultStatus.isExternal) viewModel.usePrivateVault() else vaultPicker.launch(null)
                     },
-                    modifier = Modifier.size(44.dp)
+                    contentDescription = if (vaultStatus.isExternal) "改为应用私有存储" else "连接 Markdown 文件夹"
                 ) {
                     Icon(
                         if (vaultStatus.isExternal) Icons.Default.Lock else Icons.Default.Sync,
-                        contentDescription = if (vaultStatus.isExternal) "改为应用私有存储" else "连接 Markdown 文件夹"
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -562,42 +598,52 @@ fun LibraryWorkspaceScreen(
                 }
             }
         }
-    } else WorkspaceLazyColumn {
+    } else WorkspaceLazyColumn(Modifier.statusBarsPadding()) {
         item {
             WorkspaceHeader(
                 eyebrow = if (vaultStatus.isExternal) "已连接 · ${vaultStatus.location}" else "App 私有 Markdown",
                 title = "知识库",
                 actions = {
-                    IconButton(onClick = {
+                    PrototypeIconButton(onClick = {
                         if (vaultStatus.isExternal) viewModel.usePrivateVault() else vaultPicker.launch(null)
-                    }) {
-                        Icon(
-                            if (vaultStatus.isExternal) Icons.Default.Lock else Icons.Default.Sync,
-                            contentDescription = if (vaultStatus.isExternal) "改为应用私有存储" else "连接 Markdown 文件夹"
-                        )
+                    }, contentDescription = if (vaultStatus.isExternal) "改为应用私有存储" else "连接 Markdown 文件夹") {
+                        Icon(if (vaultStatus.isExternal) Icons.Default.Lock else Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(17.dp))
                     }
-                    IconButton(onClick = if (mode == 1) onAddInsightClick else onImportClick) {
-                        Icon(Icons.Default.Add, contentDescription = if (mode == 1) "添加认知" else "导入文档")
+                    PrototypeIconButton(onClick = if (mode == 1) onAddInsightClick else onImportClick, contentDescription = if (mode == 1) "添加认知" else "导入文档", tint = AccentColor) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
             )
         }
         item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = viewModel::setSearchQuery,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    IconButton(onClick = { showFilters = true }) {
-                        Icon(Icons.Default.FilterList, contentDescription = "筛选")
+            TactilePanel(
+                modifier = Modifier.fillMaxWidth().testTag("knowledge_search"),
+                state = TactileSurfaceState.Inset,
+                color = SurfaceInset,
+                cornerRadius = 20.dp,
+                padding = PaddingValues(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = MutedColor, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    BasicTextField(
+                        value = query,
+                        onValueChange = viewModel::setSearchQuery,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = FgColor, fontSize = 12.sp),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (query.isBlank()) Text("搜索标题、正文或来源", color = MutedColor, fontSize = 12.sp)
+                                inner()
+                            }
+                        }
+                    )
+                    IconButton(onClick = { showFilters = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.FilterList, contentDescription = "筛选", tint = MutedColor, modifier = Modifier.size(17.dp))
                     }
-                },
-                placeholder = { Text("搜索标题、正文或来源") },
-                singleLine = true,
-                shape = RoundedCornerShape(8.dp),
-                colors = workspaceTextFieldColors(),
-                modifier = Modifier.fillMaxWidth().testTag("knowledge_search")
-            )
+                }
+            }
         }
         item {
             WorkspaceModeSwitcher(
@@ -620,8 +666,8 @@ fun LibraryWorkspaceScreen(
                 } else if (folder != null) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { folder = null }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
+                            PrototypeIconButton(onClick = { folder = null }, contentDescription = "返回目录", modifier = Modifier.padding(end = 8.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(17.dp))
                             }
                             Text(folder.orEmpty(), style = MaterialTheme.typography.headlineMedium)
                         }
@@ -917,18 +963,17 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
         modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding().background(BgColor)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().background(SurfaceColor).padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(68.dp).background(BgColor).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = viewModel::exitCoachingDoc) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "退出当前对话")
-            }
+            CoachHeaderBackButton(onClick = viewModel::exitCoachingDoc)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("对话", style = MaterialTheme.typography.labelLarge, color = MutedColor)
-                Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text("对话", color = MutedColor, fontSize = 9.sp)
+                Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
-            IconButton(onClick = viewModel::clearCoachingHistory) {
-                Icon(Icons.Default.Refresh, contentDescription = "重置对话")
+            PrototypeIconButton(onClick = viewModel::clearCoachingHistory, contentDescription = "重置对话") {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
             }
         }
         HorizontalDivider(color = BorderRule)
@@ -936,18 +981,11 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             if (history.isEmpty()) {
                 item { EvidenceNote("从一个具体问题开始", "这条记录对你现在的行动意味着什么？也可以让我找一个反例或把它变成小实验。", SignalBlue) }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("找出一个盲点", "给出一个反例", "变成10分钟行动")) { prompt ->
-                            AssistChip(onClick = { viewModel.sendCoachingMessage(prompt) }, label = { Text(prompt) })
-                        }
-                    }
-                }
             }
             items(history, key = { "message-${it.id}" }) { message ->
                 val parsed = remember(message.content) { parseWorkspaceCoachMessage(message.content) }
@@ -980,31 +1018,46 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
         }
 
         HorizontalDivider(color = BorderRule)
-        Row(
-            modifier = Modifier.fillMaxWidth().background(SurfaceColor).padding(12.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth().background(BgColor).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text("说出问题、判断或正在犹豫的事") },
-                maxLines = 4,
-                shape = RoundedCornerShape(8.dp),
-                colors = workspaceTextFieldColors(),
-                modifier = Modifier.weight(1f).testTag("coach_input")
-            )
-            IconButton(
-                onClick = {
-                    if (input.isNotBlank()) {
-                        viewModel.sendCoachingMessage(input)
-                        input = ""
-                    }
-                },
-                enabled = input.isNotBlank() && !isResponding,
-                modifier = Modifier.size(48.dp).background(if (input.isNotBlank()) AccentColor else SurfaceInset, RoundedCornerShape(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                items(listOf("找出一个盲点", "给出一个反例", "变成10分钟行动")) { prompt ->
+                    PrototypePromptChip(prompt) { viewModel.sendCoachingMessage(prompt) }
+                }
+            }
+            TactilePanel(
+                modifier = Modifier.fillMaxWidth(),
+                state = TactileSurfaceState.Inset,
+                color = SurfaceInset,
+                cornerRadius = 20.dp,
+                padding = PaddingValues(horizontal = 9.dp, vertical = 3.dp)
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送", tint = if (input.isNotBlank()) Color.White else MutedColor)
+                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        singleLine = false,
+                        maxLines = 3,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = FgColor, fontSize = 12.sp),
+                        modifier = Modifier.weight(1f).testTag("coach_input"),
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (input.isBlank()) Text("说出问题、判断或正在犹豫的事", color = MutedColor, fontSize = 12.sp)
+                                inner()
+                            }
+                        }
+                    )
+                    EmbeddedSendButton(
+                        enabled = input.isNotBlank() && !isResponding,
+                        onClick = {
+                            viewModel.sendCoachingMessage(input)
+                            input = ""
+                        },
+                        contentDescription = "发送"
+                    )
+                }
             }
         }
     }
@@ -1093,33 +1146,41 @@ fun ReviewWorkspaceScreen(viewModel: LifeOSViewModel, tasks: List<LearningTaskEn
                 item { SectionHeading("每日反思") }
                 item {
                     if (todayCheckIn == null) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("今天哪个行动真正改变了结果？哪个困难值得系统记住？", color = Fg2Color)
-                    OutlinedTextField(
-                        value = reflection,
-                        onValueChange = { reflection = it },
-                        minLines = 4,
-                        label = { Text("我的记录") },
-                        placeholder = { Text("写事实、感受和执行难点，不必先整理。") },
-                        colors = workspaceTextFieldColors(),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("reflection_input")
-                    )
-                    Button(
-                        onClick = { viewModel.submitDailyCheckIn(reflection) },
-                        enabled = reflection.isNotBlank() && !submitting,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        if (submitting) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                        else Text("保存回顾并获取反馈")
-                    }
-                }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("今天哪个行动真正改变了结果？哪个困难值得系统记住？", color = Fg2Color, fontSize = 11.5.sp, lineHeight = 17.sp)
+                            TactilePanel(
+                                modifier = Modifier.fillMaxWidth().testTag("reflection_input"),
+                                state = TactileSurfaceState.Inset,
+                                color = SurfaceInset,
+                                cornerRadius = 20.dp,
+                                padding = PaddingValues(12.dp)
+                            ) {
+                                BasicTextField(
+                                    value = reflection,
+                                    onValueChange = { reflection = it },
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = FgColor, fontSize = 12.sp, lineHeight = 18.sp),
+                                    modifier = Modifier.fillMaxWidth().height(98.dp),
+                                    decorationBox = { inner ->
+                                        Box(contentAlignment = Alignment.TopStart) {
+                                            if (reflection.isBlank()) Text("写事实、感受和执行难点，不必先整理。", color = MutedColor, fontSize = 12.sp)
+                                            inner()
+                                        }
+                                    }
+                                )
+                            }
+                            PrototypeTextButton(
+                                text = if (submitting) "正在保存…" else "保存回顾并获取反馈",
+                                onClick = { viewModel.submitDailyCheckIn(reflection) },
+                                accent = true,
+                                enabled = reflection.isNotBlank() && !submitting,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EvidenceNote("我的记录", todayCheckIn?.reflectionText.orEmpty(), AccentColor)
-                    EvidenceNote("AI 教练反馈", todayCheckIn?.coachFeedback.orEmpty(), SignalBlue)
-                }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            EvidenceNote("我的记录", todayCheckIn?.reflectionText.orEmpty(), AccentColor)
+                            EvidenceNote("AI 教练反馈", todayCheckIn?.coachFeedback.orEmpty(), SignalBlue)
+                        }
                     }
                 }
             }
@@ -1142,6 +1203,307 @@ fun ReviewWorkspaceScreen(viewModel: LifeOSViewModel, tasks: List<LearningTaskEn
 }
 
 @Composable
+private fun VaultTopLine(
+    isExternal: Boolean,
+    location: String,
+    onConnect: () -> Unit,
+    onUsePrivate: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isExternal) Icons.Default.FolderOpen else Icons.Default.Lock,
+                contentDescription = null,
+                tint = SignalBlue,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (isExternal) "公共知识库" else "应用私有存储",
+                color = Fg2Color,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 9.sp,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = if (isExternal) location else "App Markdown",
+                color = MutedColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = if (isExternal) "改为私有" else "连接外部",
+                color = AccentColor,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 9.sp,
+                modifier = Modifier
+                    .clickable(onClick = if (isExternal) onUsePrivate else onConnect)
+                    .padding(start = 6.dp, top = 4.dp, bottom = 4.dp)
+            )
+        }
+        HorizontalDivider(color = BorderRule)
+    }
+}
+
+@Composable
+private fun PrototypeIconButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    tint: Color = Fg2Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(36.dp).tactileBevel(TactileSurfaceState.Flat, 12.dp),
+        color = SurfaceColor,
+        contentColor = tint,
+        shape = RoundedCornerShape(12.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CoachHeaderBackButton(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(40.dp).tactileBevel(TactileSurfaceState.Raised, 14.dp),
+        color = SurfaceColor,
+        contentColor = Fg2Color,
+        shape = RoundedCornerShape(14.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "退出当前对话",
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmbeddedSendButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    contentDescription: String
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .width(52.dp)
+            .height(34.dp)
+            .tactileBevel(
+                TactileSurfaceState.Raised,
+                17.dp
+            ),
+        color = AccentColor,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(17.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.AutoMirrored.Filled.Send,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrototypeCheckButton(
+    checked: Boolean,
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    var initialized by remember { mutableStateOf(false) }
+    var showCompletionPulse by remember { mutableStateOf(false) }
+
+    LaunchedEffect(checked) {
+        if (initialized && checked) {
+            showCompletionPulse = true
+            delay(260)
+            showCompletionPulse = false
+        }
+        initialized = true
+    }
+
+    val containerColor by animateColorAsState(
+        targetValue = if (checked) AccentColor else SurfaceInset,
+        animationSpec = tween(150),
+        label = "check-container"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "check-press"
+    )
+    val pulseScale by animateFloatAsState(
+        targetValue = if (showCompletionPulse) 1.55f else 0.72f,
+        animationSpec = tween(240),
+        label = "check-completion-pulse-scale"
+    )
+    val pulseAlpha by animateFloatAsState(
+        targetValue = if (showCompletionPulse) 0.42f else 0f,
+        animationSpec = tween(240),
+        label = "check-completion-pulse-alpha"
+    )
+
+    Box(Modifier.size(25.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                    alpha = pulseAlpha
+                }
+                .background(AccentSoftColor, CircleShape)
+        )
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .tactileBevel(
+                    when {
+                        pressed -> TactileSurfaceState.Pressed
+                        checked -> TactileSurfaceState.Flat
+                        else -> TactileSurfaceState.Inset
+                    },
+                    9.dp
+                ),
+            color = containerColor,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(9.dp),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AnimatedVisibility(
+                    visible = checked,
+                    enter = fadeIn(tween(90)) + scaleIn(
+                        initialScale = 0.45f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                    ),
+                    exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.45f, animationSpec = tween(80))
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = contentDescription, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrototypeTextButton(
+    text: String,
+    onClick: () -> Unit,
+    accent: Boolean = false,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(30.dp).tactileBevel(TactileSurfaceState.Raised, 12.dp),
+        color = when {
+            !enabled -> SurfaceInset
+            accent -> AccentColor
+            else -> SurfaceColor
+        },
+        contentColor = when {
+            !enabled -> MutedColor
+            accent -> Color.White
+            else -> FgColor
+        },
+        shape = RoundedCornerShape(12.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text(text, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun PrototypePromptChip(text: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.height(28.dp),
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)
+    ) {
+        Text(text, color = Fg2Color, fontSize = 9.5.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TodayMindMapWorkspaceScreen(
+    tasks: List<LearningTaskEntity>,
+    habits: List<HabitEntity>,
+    insights: List<InsightEntity>,
+    documents: List<DocumentEntity>,
+    onBack: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(BgColor).statusBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PrototypeIconButton(onClick = onBack, contentDescription = "返回工作台", modifier = Modifier.padding(end = 8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(17.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("仅显示今日工作区", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                Text("今日思维导图", style = MaterialTheme.typography.displayMedium, color = FgColor)
+            }
+        }
+        TodayMindMap(
+            tasks = tasks,
+            habits = habits,
+            insights = insights,
+            documents = documents,
+            full = true,
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+        EvidenceNote(
+            title = "今日结构",
+            body = "这里不会混入知识库的历史内容，只展示当前工作区中的行动、习惯与认知。",
+            color = AccentColor
+        )
+    }
+}
+
+@Composable
 private fun WorkspaceLazyColumn(
     modifier: Modifier = Modifier,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
@@ -1149,7 +1511,12 @@ private fun WorkspaceLazyColumn(
     BoxWithConstraints(modifier.fillMaxSize().background(BgColor)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).align(Alignment.TopCenter),
-            contentPadding = PaddingValues(horizontal = if (maxWidth >= 600.dp) 24.dp else 14.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(
+                start = if (maxWidth >= 600.dp) 24.dp else 14.dp,
+                end = if (maxWidth >= 600.dp) 24.dp else 14.dp,
+                top = 12.dp,
+                bottom = 18.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content
         )
@@ -1162,25 +1529,50 @@ private fun WorkspaceHeader(
     title: String,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                eyebrow.uppercase(Locale.getDefault()),
+                color = MutedColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(title, style = MaterialTheme.typography.displayMedium, color = FgColor)
-            Spacer(Modifier.width(8.dp))
-            Text(eyebrow, color = MutedColor, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(content = actions)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), content = actions)
     }
 }
 
 @Composable
 private fun SectionHeading(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 1.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = FgColor)
-        if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action) }
+        Text(
+            title,
+            color = Fg2Color,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.sp
+        )
+        if (action != null) {
+            Text(
+                text = action,
+                color = if (onAction == null) MutedColor else AccentColor,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.5.sp,
+                modifier = if (onAction == null) Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                else Modifier.clickable(onClick = onAction).padding(horizontal = 7.dp, vertical = 5.dp)
+            )
+        }
     }
 }
 
@@ -1289,19 +1681,26 @@ private fun HabitRow(
     todayItem: DailyWorkspaceItemEntity? = null,
     onToggleToday: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(SurfaceColor).clickable(onClick = onToggle).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 11.dp, vertical = 10.dp)
     ) {
-        Checkbox(
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PrototypeCheckButton(
             checked = checked,
-            onCheckedChange = { onToggle() },
-            colors = CheckboxDefaults.colors(checkedColor = AccentColor),
+            onClick = onToggle,
+            contentDescription = if (checked) "取消今日习惯" else "完成今日习惯",
             modifier = Modifier.testTag("habit_check_${habit.id}")
         )
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(habit.title, fontWeight = FontWeight.SemiBold, color = if (checked) MutedColor else FgColor)
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                habit.title,
+                fontWeight = FontWeight.SemiBold,
+                color = if (checked) MutedColor else FgColor,
+                style = MaterialTheme.typography.titleMedium
+            )
             if (habit.description.isNotBlank()) {
                 Text(
                     habit.description,
@@ -1311,24 +1710,26 @@ private fun HabitRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text("${habit.domains} · ${if (habit.frequency == "daily") "每天" else habit.frequency}", color = MutedColor, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                MetadataLabel(habit.primaryDomainId.ifBlank { habit.domains.substringBefore(',') }, AccentColor)
+                Text(if (habit.frequency == "daily") "每天" else habit.frequency, color = MutedColor, fontSize = 10.sp)
+            }
         }
-        if (checked) Icon(Icons.Default.CheckCircle, contentDescription = "今天已完成", tint = AccentColor)
         if (onEditDomains != null) {
-            IconButton(onClick = onEditDomains) {
-                Icon(Icons.Default.Edit, contentDescription = "编辑主要和次要领域", tint = SignalBlue)
+            PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
             }
         }
         if (onToggleToday != null) {
             TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
         }
         if (onRemove != null) {
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Close, contentDescription = "移出今日工作区", tint = MutedColor)
+            PrototypeIconButton(onClick = onRemove, contentDescription = "移出工作区", tint = MutedColor) {
+                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
             }
         }
+      }
     }
-    HorizontalDivider(color = BorderRule)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1344,61 +1745,77 @@ private fun CognitionRow(
     todayItem: DailyWorkspaceItemEntity? = null,
     onToggleToday: (() -> Unit)? = null
 ) {
-    Column(
+    TactilePanel(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceColor)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 11.dp, vertical = 10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(3.dp).height(42.dp).background(if (insight.isConfirmed) AccentColor else WarmHighlight))
-            Spacer(Modifier.width(10.dp))
-            Text(insight.content, color = FgColor, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MetadataLabel(insight.cognitiveLevel, if (insight.isConfirmed) AccentColor else WarmHighlight)
-            Spacer(Modifier.width(6.dp))
-            MetadataLabel(insight.domains.substringBefore(','), SignalBlue)
-            Spacer(Modifier.weight(1f))
-            if (source != null) {
-                TextButton(onClick = onSource, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("来源", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    insight.content,
+                    color = FgColor,
+                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MetadataLabel(insight.cognitiveLevel, if (insight.isConfirmed) AccentColor else WarmHighlight)
+                    MetadataLabel(insight.primaryDomainId.ifBlank { insight.domains.substringBefore(',') }, Fg2Color)
+                }
+                if (source != null) {
+                    Text(
+                        text = "来源 · ${source.title}",
+                        color = SignalBlue,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(onClick = onSource)
+                    )
                 }
             }
+            if (source != null) {
+                Spacer(Modifier.width(2.dp))
+            }
             if (onEditDomains != null) {
-                IconButton(onClick = onEditDomains) {
-                    Icon(Icons.Default.Edit, contentDescription = "编辑主要和次要领域", tint = SignalBlue)
+                PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
                 }
             }
             if (onToggleToday != null) {
                 TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
             }
             if (onRemove != null) {
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Default.Close, contentDescription = "移出今日工作区", tint = MutedColor)
+                PrototypeIconButton(onClick = onRemove, contentDescription = "移出工作区", tint = MutedColor) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
                 }
             }
-        }
+      }
     }
-    HorizontalDivider(color = BorderRule)
 }
 
 @Composable
 private fun WorkspaceEmptyAction(title: String, body: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(8.dp))
-            .border(1.dp, BorderRule, RoundedCornerShape(8.dp)).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 18.dp)
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(body, color = MutedColor, style = MaterialTheme.typography.bodySmall)
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(title, color = FgColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text(body, color = MutedColor, fontSize = 10.5.sp, lineHeight = 15.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                PrototypeTextButton("选择候选", onClick = onClick, accent = true)
+            }
         }
-        TextButton(onClick = onClick) { Text("加入候选") }
     }
 }
 
@@ -1414,82 +1831,51 @@ private fun ActionWorkspaceCard(
 ) {
     val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     val isOverdue = !task.isCompleted && task.dueDate.isNotBlank() && task.dueDate < todayStr
-    val accentColor = if (isOverdue) WarmHighlight else AccentColor
 
     TactilePanel(
-        modifier = Modifier.width(270.dp),
-        padding = PaddingValues(0.dp)
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 11.dp, vertical = 10.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PrototypeCheckButton(
+                checked = task.isCompleted,
+                onClick = onComplete,
+                contentDescription = if (task.isCompleted) "恢复行动" else "完成行动"
+            )
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     task.title,
-                    modifier = Modifier.weight(1f),
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isOverdue) WarmHighlight else FgColor
+                    color = if (task.isCompleted) MutedColor else FgColor,
+                    style = MaterialTheme.typography.titleMedium
                 )
-                if (isOverdue) {
-                    Box(
-                        modifier = Modifier
-                            .background(DangerColor.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text("逾期", color = DangerColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MetadataLabel(task.primaryDomainId.ifBlank { task.domains.substringBefore(',') }, Fg2Color)
+                    if (isOverdue) MetadataLabel("逾期", DangerColor)
+                    Text("${task.estimatedMinutes}min", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 }
-                IconButton(onClick = onEditDomains, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "编辑主要和次要领域", tint = SignalBlue)
-                }
-                IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "移出工作区", tint = MutedColor)
-                }
-            }
-            if (task.description.isNotBlank()) Text(task.description, color = Fg2Color, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(15.dp), tint = if (isOverdue) DangerColor else MutedColor)
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    "${task.estimatedMinutes} 分钟 · ${task.dueDate}",
-                    color = if (isOverdue) DangerColor else MutedColor,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            if (source != null) {
-                TextButton(onClick = { onSource(source) }, contentPadding = PaddingValues(0.dp)) {
-                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(source.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            TactileKey(
-                onClick = onComplete,
-                selected = task.isCompleted,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = if (task.isCompleted) AccentColor else SurfaceColor
-                    )
-                    Spacer(Modifier.width(6.dp))
+                if (source != null) {
                     Text(
-                        if (task.isCompleted) "已完成"
-                        else if (isOverdue) "标记完成"
-                        else "完成行动",
-                        fontWeight = FontWeight.SemiBold
+                        text = "依据 · ${source.title}",
+                        color = SignalBlue,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { onSource(source) }
                     )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
+                PrototypeIconButton(onClick = onRemove, contentDescription = "移出工作区", tint = MutedColor) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -1806,31 +2192,52 @@ private fun TodayCandidateStrip(
     onRemove: (com.example.data.DailyWorkspaceItemEntity) -> Unit,
     onOpenPicker: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         SectionHeading("今日候选", "选择内容", onOpenPicker)
         if (candidates.isEmpty()) {
             QuietEmptyRow("还没有今日候选", "从行动、习惯或认知的详情里加入今天。")
         } else {
-            candidates.forEach { item ->
-                val title = when (item.itemType) {
-                    "action", "task" -> tasks.firstOrNull { it.id == item.itemId }?.title
-                    "habit" -> habits.firstOrNull { it.id == item.itemId }?.title
-                    "insight" -> insights.firstOrNull { it.id == item.itemId }?.content
-                    else -> null
-                } ?: "${item.itemType}:${item.itemId}"
-                Row(
-                    Modifier.fillMaxWidth().background(SurfaceColor).padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(item.itemType.replaceFirstChar { it.uppercase() }, color = MutedColor, style = MaterialTheme.typography.labelSmall)
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { onAddToWorkspace(item) }) { Text("加入工作区") }
-                    IconButton(onClick = { onRemove(item) }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "移除候选", tint = MutedColor)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp)
+            ) {
+                items(candidates, key = { "candidate-${it.itemType}-${it.itemId}" }) { item ->
+                    val title = when (item.itemType) {
+                        "action", "task" -> tasks.firstOrNull { it.id == item.itemId }?.title
+                        "habit" -> habits.firstOrNull { it.id == item.itemId }?.title
+                        "insight" -> insights.firstOrNull { it.id == item.itemId }?.content
+                        else -> null
+                    } ?: "${item.itemType}:${item.itemId}"
+                    val kind = when (item.itemType) {
+                        "action", "task" -> "行动"
+                        "habit" -> "习惯"
+                        else -> "认知"
+                    }
+                    TactilePanel(
+                        modifier = Modifier.width(190.dp),
+                        cornerRadius = 20.dp,
+                        padding = PaddingValues(11.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetadataLabel(kind, AccentColor)
+                            Text(
+                                title,
+                                color = FgColor,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.heightIn(min = 36.dp)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PrototypeTextButton("加入工作区", onClick = { onAddToWorkspace(item) }, accent = true)
+                                PrototypeIconButton(onClick = { onRemove(item) }, contentDescription = "移出今日", tint = MutedColor) {
+                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
                     }
                 }
-                HorizontalDivider(color = BorderRule)
             }
         }
     }
@@ -1910,29 +2317,35 @@ private fun TodayPickerDialog(
 
 @Composable
 private fun QuickCaptureBar(value: String, onValueChange: (String) -> Unit, onSave: () -> Unit, onImport: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text("发生了什么？") },
-            placeholder = { Text("写一句事实、感受、灵感或问题") },
-            minLines = 1,
-            maxLines = 3,
-            leadingIcon = {
-                IconButton(onClick = onImport, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Add, contentDescription = "导入附件", modifier = Modifier.size(20.dp))
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        state = TactileSurfaceState.Inset,
+        color = SurfaceInset,
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(onClick = onImport, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Default.Add, contentDescription = "导入附件", tint = MutedColor, modifier = Modifier.size(17.dp))
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = FgColor, fontSize = 12.sp),
+                modifier = Modifier.weight(1f).testTag("quick_capture"),
+                decorationBox = { innerTextField ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isBlank()) Text("快速记录…", color = MutedColor, fontSize = 12.sp)
+                        innerTextField()
+                    }
                 }
-            },
-            colors = workspaceTextFieldColors(),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.weight(1f).testTag("quick_capture")
-        )
-        IconButton(
-            onClick = onSave,
-            enabled = value.isNotBlank(),
-            modifier = Modifier.size(44.dp).background(if (value.isNotBlank()) AccentColor else SurfaceInset, RoundedCornerShape(7.dp))
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "保存到 Markdown", tint = if (value.isNotBlank()) Color.White else MutedColor)
+            )
+            EmbeddedSendButton(
+                enabled = value.isNotBlank(),
+                onClick = onSave,
+                contentDescription = "保存到 Markdown"
+            )
         }
     }
 }
@@ -1942,27 +2355,60 @@ private fun EvidenceNote(
     title: String,
     body: String,
     color: Color,
-    expandable: Boolean = false
+    expandable: Boolean = false,
+    markdownBody: Boolean = false,
+    action: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
     var expanded by rememberSaveable(body) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().background(color.copy(alpha = 0.055f), RoundedCornerShape(6.dp))) {
-        Box(Modifier.width(3.dp).heightIn(min = 64.dp).background(color))
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                body,
-                color = Fg2Color,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expanded || !expandable) Int.MAX_VALUE else 4,
-                overflow = TextOverflow.Ellipsis
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        state = TactileSurfaceState.Inset,
+        color = SurfaceInset,
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Box(
+                Modifier.padding(top = 4.dp).size(8.dp).background(color, CircleShape)
             )
-            if (expandable && body.length > 120) {
-                TextButton(
-                    onClick = { expanded = !expanded },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.height(30.dp)
-                ) {
-                    Text(if (expanded) "收起" else "展开全文", style = MaterialTheme.typography.labelSmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (action != null && onAction != null) {
+                        Text(
+                            text = action,
+                            color = AccentColor,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier.clickable(onClick = onAction).padding(start = 7.dp, top = 3.dp, bottom = 3.dp)
+                        )
+                    }
+                }
+                if (markdownBody) {
+                    MarkdownText(
+                        markdown = body,
+                        textColor = Fg2Color,
+                        fontSize = 11.5.sp
+                    )
+                } else {
+                    Text(
+                        body,
+                        color = Fg2Color,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
+                        maxLines = if (expanded || !expandable) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (expandable && body.length > 120) {
+                    Text(
+                        text = if (expanded) "收起" else "展开",
+                        color = AccentColor,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        modifier = Modifier.clickable { expanded = !expanded }.padding(top = 2.dp, bottom = 2.dp)
+                    )
                 }
             }
         }
@@ -1971,74 +2417,113 @@ private fun EvidenceNote(
 
 @Composable
 private fun QuietEmptyRow(title: String, body: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = FgColor, fontWeight = FontWeight.Medium)
-        Text(body, color = MutedColor, style = MaterialTheme.typography.bodySmall)
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 18.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(title, color = FgColor, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, textAlign = TextAlign.Center)
+            Text(body, color = MutedColor, fontSize = 10.5.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun PrototypeFolderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Surface(
+        modifier = Modifier.size(34.dp).tactileBevel(TactileSurfaceState.Flat, 11.dp),
+        color = AccentSoftColor,
+        contentColor = AccentColor,
+        shape = RoundedCornerShape(11.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+        }
     }
 }
 
 @Composable
 private fun FolderRow(title: String, count: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(SurfaceColor).clickable(onClick = onClick).padding(vertical = 13.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 11.dp, vertical = 9.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = SignalBlue)
-        Spacer(Modifier.width(12.dp))
-        Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        if (count > 0) Text(count.toString(), fontFamily = FontFamily.Monospace, color = MutedColor)
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MutedColor)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PrototypeFolderIcon(icon)
+            Spacer(Modifier.width(11.dp))
+            Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+            if (count > 0) Text(count.toString(), fontFamily = FontFamily.Monospace, color = MutedColor, fontSize = 10.sp)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MutedColor, modifier = Modifier.size(17.dp))
+        }
     }
-    HorizontalDivider(color = BorderRule)
 }
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun MarkdownRow(doc: DocumentEntity, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
-    Row(
+    TactilePanel(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SurfaceColor)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 11.dp, vertical = 9.dp)
     ) {
-        Icon(if (doc.isFlashNote) Icons.Default.Description else Icons.Default.Book, contentDescription = null, tint = if (doc.isFlashNote) WarmHighlight else SignalBlue)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(doc.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(doc.mdPath ?: "尚未同步 Markdown", color = MutedColor, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PrototypeFolderIcon(if (doc.isFlashNote) Icons.Default.Description else Icons.Default.Book)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(doc.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MetadataLabel(doc.primaryDomainId.ifBlank { doc.domains.substringBefore(',') }, Fg2Color)
+                    MetadataLabel(if (doc.isFlashNote) "闪念" else "Markdown", if (doc.isFlashNote) AccentColor else Fg2Color)
+                }
+                Text(doc.mdPath ?: "尚未同步 Markdown", color = MutedColor, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (onLongClick != null) {
+                PrototypeIconButton(onClick = onLongClick, contentDescription = "删除文档", tint = DangerColor) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
+            } else {
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MutedColor, modifier = Modifier.size(17.dp))
+            }
         }
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MutedColor)
     }
-    HorizontalDivider(color = BorderRule)
 }
 
 @Composable
 private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.ImageVector>, selected: Int, onSelect: (Int) -> Unit) {
-    TactilePanel(
-        modifier = Modifier.fillMaxWidth(),
-        state = TactileSurfaceState.Raised,
-        padding = PaddingValues(2.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            labels.forEachIndexed { index, label ->
-                TactileKey(
-                    onClick = { onSelect(index) },
-                    selected = selected == index,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { index, label ->
+            val active = selected == index
+            Surface(
+                onClick = { onSelect(index) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .tactileBevel(if (active) TactileSurfaceState.Raised else TactileSurfaceState.Inset, 11.dp),
+                color = if (active) SurfaceColor else SurfaceInset,
+                contentColor = if (active) AccentColor else MutedColor,
+                shape = RoundedCornerShape(11.dp),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(icons[index], contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
+                    Icon(icons[index], contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(label, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, maxLines = 1)
                 }
             }
         }
@@ -2047,49 +2532,73 @@ private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.com
 
 @Composable
 private fun CoachMessageBubble(isUser: Boolean, content: String) {
+    val shape = if (isUser) {
+        RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 4.dp, bottomStart = 14.dp)
+    } else {
+        RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 14.dp, bottomStart = 4.dp)
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Box(
-            modifier = Modifier.fillMaxWidth(if (isUser) 0.84f else 0.94f)
-                .background(if (isUser) AccentSoftColor else SurfaceColor, RoundedCornerShape(8.dp))
-                .border(1.dp, if (isUser) AccentColor.copy(alpha = 0.25f) else BorderRule, RoundedCornerShape(8.dp))
-                .padding(12.dp)
+            modifier = Modifier
+                .fillMaxWidth(if (isUser) 0.82f else 0.88f)
+                .background(if (isUser) AccentColor else SurfaceColor, shape)
+                .then(if (isUser) Modifier else Modifier.neumorphicFlat(14.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
-            if (isUser) Text(content, color = FgColor)
-            else MarkdownText(content, textColor = Fg2Color, fontSize = 14.sp)
+            if (isUser) Text(content, color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+            else MarkdownText(content, textColor = Fg2Color, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
 private fun SuggestionPreview(parsed: ParsedCoachingMessage, onAccept: () -> Unit, onIgnore: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(8.dp)).border(1.dp, WarmHighlight.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(0.88f),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(10.dp)
     ) {
-        Text("建议预览", color = WarmHighlight, fontWeight = FontWeight.SemiBold)
-        parsed.cards.forEach { Text("认知 · ${it.content}", color = Fg2Color, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        parsed.tasks.forEach { Text("行动 · ${it.title}", color = Fg2Color) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onAccept, shape = RoundedCornerShape(8.dp)) { Text("接受") }
-            TextButton(onClick = onIgnore) { Text("拒绝", color = MutedColor) }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("AI 教练捕获的成长建议", color = AccentColor, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            parsed.cards.forEach {
+                Surface(color = SurfaceInset, shape = RoundedCornerShape(9.dp)) {
+                    Text("认知卡片\n${it.content}", color = Fg2Color, fontSize = 10.5.sp, lineHeight = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(7.dp))
+                }
+            }
+            parsed.tasks.forEach {
+                Surface(color = SurfaceInset, shape = RoundedCornerShape(9.dp)) {
+                    Text("行动任务\n${it.title}", color = Fg2Color, fontSize = 10.5.sp, lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(7.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PrototypeTextButton("采纳并添加", onClick = onAccept, accent = true)
+                Spacer(Modifier.weight(1f))
+                PrototypeTextButton("忽略建议", onClick = onIgnore)
+            }
         }
     }
 }
 
 @Composable
 private fun ReviewSummary(completed: Int, habits: Int, pending: Int) {
-    Row(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(8.dp)).border(1.dp, BorderRule, RoundedCornerShape(8.dp)).padding(16.dp)) {
-        SummaryMetric(completed.toString(), "已完成")
-        SummaryMetric(habits.toString(), "习惯打卡")
-        SummaryMetric(pending.toString(), "待收口")
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(12.dp)
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            SummaryMetric(completed.toString(), "已完成")
+            SummaryMetric(habits.toString(), "习惯打卡")
+            SummaryMetric(pending.toString(), "待收口")
+        }
     }
 }
 
 @Composable
 private fun RowScope.SummaryMetric(value: String, label: String) {
     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontFamily = FontFamily.Monospace, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = FgColor)
-        Text(label, color = MutedColor, style = MaterialTheme.typography.bodySmall)
+        Text(value, fontFamily = FontFamily.Monospace, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AccentColor)
+        Text(label, color = MutedColor, fontSize = 9.sp)
     }
 }
 
@@ -2101,23 +2610,36 @@ private fun ActionRow(
     onToggleToday: (() -> Unit)? = null,
     onEditDomains: (() -> Unit)? = null
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(task.isCompleted, onCheckedChange = { onToggle() }, colors = CheckboxDefaults.colors(checkedColor = AccentColor))
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(task.title, fontWeight = FontWeight.Medium)
-            Text("${task.dueDate} · 约 ${task.estimatedMinutes} 分钟", color = MutedColor, style = MaterialTheme.typography.bodySmall)
-        }
-        if (onEditDomains != null) {
-            IconButton(onClick = onEditDomains) {
-                Icon(Icons.Default.Edit, contentDescription = "编辑主要和次要领域", tint = SignalBlue)
+    TactilePanel(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        padding = PaddingValues(horizontal = 11.dp, vertical = 10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PrototypeCheckButton(
+                checked = task.isCompleted,
+                onClick = onToggle,
+                contentDescription = if (task.isCompleted) "恢复行动" else "完成行动"
+            )
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(task.title, fontWeight = FontWeight.SemiBold, color = if (task.isCompleted) MutedColor else FgColor, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MetadataLabel(task.primaryDomainId.ifBlank { task.domains.substringBefore(',') }, Fg2Color)
+                    Text(task.dueDate, color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    Text("${task.estimatedMinutes}min", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                }
+            }
+            if (onEditDomains != null) {
+                PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
+            }
+            if (onToggleToday != null) {
+                TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
             }
         }
-        if (onToggleToday != null) {
-            TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
-        }
     }
-    HorizontalDivider(color = BorderRule)
 }
 
 @Composable
@@ -2126,15 +2648,16 @@ private fun TodayMembershipButton(
     onClick: () -> Unit
 ) {
     val inWorkspace = todayItem?.isInWorkspace == true
-    val label = when {
+    val description = when {
         inWorkspace -> "工作区"
         todayItem != null -> "已加入"
         else -> "加入今日"
     }
-    TextButton(
+    PrototypeIconButton(
         onClick = onClick,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("today_membership_${todayItem?.itemType ?: "new"}_${todayItem?.itemId ?: 0}"),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        contentDescription = description,
+        tint = if (todayItem == null) SignalBlue else AccentColor,
+        modifier = Modifier.testTag("today_membership_${todayItem?.itemType ?: "new"}_${todayItem?.itemId ?: 0}")
     ) {
         Icon(
             imageVector = if (todayItem == null) Icons.Default.Today else Icons.Default.CheckCircle,
@@ -2142,8 +2665,6 @@ private fun TodayMembershipButton(
             modifier = Modifier.size(17.dp),
             tint = if (todayItem == null) SignalBlue else AccentColor
         )
-        Spacer(Modifier.width(4.dp))
-        Text(label, maxLines = 1, fontSize = 12.sp)
     }
 }
 
@@ -2159,21 +2680,29 @@ private fun List<DailyWorkspaceItemEntity>.todayItem(type: String, id: Int): Dai
 
 @Composable
 private fun MetadataLabel(text: String, color: Color) {
+    val background = when (color) {
+        AccentColor -> AccentSoftColor
+        DangerColor -> DangerColor.copy(alpha = 0.14f)
+        WarmHighlight -> WarmHighlight.copy(alpha = 0.16f)
+        else -> SurfaceInset
+    }
     Text(
         text = text.ifBlank { "未分类" },
         color = color,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.background(color.copy(alpha = 0.1f), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 3.dp)
+        fontSize = 9.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        modifier = Modifier.background(background, RoundedCornerShape(999.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun workspaceTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = AccentColor,
-    unfocusedBorderColor = BorderRule,
-    focusedContainerColor = SurfaceColor,
-    unfocusedContainerColor = SurfaceColor,
+    focusedBorderColor = AccentColor.copy(alpha = 0.58f),
+    unfocusedBorderColor = Color.Transparent,
+    focusedContainerColor = SurfaceInset.copy(alpha = 0.62f),
+    unfocusedContainerColor = SurfaceInset.copy(alpha = 0.58f),
     focusedTextColor = FgColor,
     unfocusedTextColor = FgColor
 )

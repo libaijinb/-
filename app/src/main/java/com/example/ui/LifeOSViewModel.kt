@@ -15,6 +15,7 @@ import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -818,20 +819,59 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
             _isGeneratingAdvice.value = true
             try {
                 val items = repository.getDailyWorkspaceItemsOnce(todayDate)
+                val startOfToday = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                    .parse(todayDate)
+                    ?.time
+                    ?: 0L
                 fun label(item: DailyWorkspaceItemEntity): String = when (item.itemType) {
                     "action", "task" -> learningTasks.value.firstOrNull { it.id == item.itemId }?.title ?: "Action ${item.itemId}"
                     "habit" -> habits.value.firstOrNull { it.id == item.itemId }?.title ?: "Habit ${item.itemId}"
                     "insight" -> insights.value.firstOrNull { it.id == item.itemId }?.content ?: "Insight ${item.itemId}"
                     else -> "${item.itemType}:${item.itemId}"
                 }
-                val candidates = items.joinToString("\n") { "- ${label(it)} (${if (it.isInWorkspace) "workspace" else "candidate"})" }
+                val todayNotes = documents.value
+                    .filter { it.createdAt >= startOfToday }
+                    .sortedByDescending { it.createdAt }
+                    .take(8)
+                    .joinToString("\n") { document ->
+                        val kind = if (document.isFlashNote) "Quick note" else "Document"
+                        "- $kind: ${document.content.ifBlank { document.title }.take(240)}"
+                    }
+                val todayInsights = insights.value
+                    .filter { it.createdAt >= startOfToday }
+                    .sortedByDescending { it.createdAt }
+                    .take(8)
+                    .joinToString("\n") { "- Insight: ${it.content.take(240)}" }
+                val todayCreatedTasks = learningTasks.value
+                    .filter { it.createdAt >= startOfToday }
+                    .sortedByDescending { it.createdAt }
+                    .take(8)
+                    .joinToString("\n") { "- New action: ${it.title}" }
+                val habitCheckIns = habitCheckIns.value
+                    .filter { it.date == todayDate }
+                    .mapNotNull { checkIn ->
+                        habits.value.firstOrNull { it.id == checkIn.habitId }?.let { habit ->
+                            "- Habit checked in: ${habit.title}${checkIn.note.takeIf { it.isNotBlank() }?.let { " (${it.take(160)})" }.orEmpty()}"
+                        }
+                    }
+                val reflection = dailyCheckIns.value
+                    .firstOrNull { it.date == todayDate }
+                    ?.reflectionText
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { "- Daily reflection: ${it.take(500)}" }
+                val todayRecords = listOf(todayNotes, todayInsights, todayCreatedTasks, habitCheckIns.joinToString("\n"), reflection.orEmpty())
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
                 val workspace = items.filter { it.isInWorkspace }.joinToString("\n") { "- ${label(it)}" }
-                val completed = learningTasks.value.filter { it.isCompleted }.joinToString("; ") { it.title }
+                val candidates = items.joinToString("\n") { "- ${label(it)} (${if (it.isInWorkspace) "in workspace" else "not in workspace"})" }
+                val completed = learningTasks.value.filter { it.isCompleted }.take(12).joinToString("\n") { "- Marked complete: ${it.title}" }
                 _dailyAdvice.value = AiApiClient.generateWorkspaceDailyAdvice(
+                    todayRecords.ifBlank { "(No direct record has been added today.)" },
                     candidates,
                     workspace.ifBlank { "(empty)" },
-                    completed.ifBlank { "(none)" },
-                    "Documents: ${documents.value.take(8).joinToString("; ") { it.title }}",
+                    completed.ifBlank { "(No task is currently marked complete.)" },
+                    "Recent documents: ${documents.value.sortedByDescending { it.createdAt }.take(6).joinToString("; ") { it.title }}\n" +
+                        "Recent insights: ${insights.value.sortedByDescending { it.createdAt }.take(6).joinToString("; ") { it.content.take(120) }}",
                     _uiLanguage.value
                 )
             } finally {
@@ -1566,20 +1606,33 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
     private val _coachingHistory = MutableStateFlow<List<CoachingMessageEntity>>(emptyList())
     val coachingHistory: StateFlow<List<CoachingMessageEntity>> = _coachingHistory.asStateFlow()
 
-    private val _isCoachingResponding = MutableStateFlow(false)
-    val isCoachingResponding: StateFlow<Boolean> = _isCoachingResponding.asStateFlow()
+    private var coachingHistoryJob: Job? = null
+    private val _respondingCoachingDocumentIds = MutableStateFlow<Set<Int>>(emptySet())
+    val isCoachingResponding: StateFlow<Boolean> = combine(
+        _selectedCoachingDoc,
+        _respondingCoachingDocumentIds
+    ) { selectedDocument, respondingDocumentIds ->
+        selectedDocument?.id?.let { it in respondingDocumentIds } ?: false
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun selectCoachingDoc(doc: DocumentEntity) {
+        coachingHistoryJob?.cancel()
         _selectedCoachingDoc.value = doc
-        // Load history
-        viewModelScope.launch {
+        _coachingHistory.value = emptyList()
+        coachingHistoryJob = viewModelScope.launch {
             repository.getCoachingMessagesForDocument(doc.id).collect { messages ->
-                _coachingHistory.value = messages
+                // A previous document's Room observer can emit after a fast switch.
+                // Only the selected document is allowed to update the visible conversation.
+                if (_selectedCoachingDoc.value?.id == doc.id) {
+                    _coachingHistory.value = messages
+                }
             }
         }
     }
 
     fun exitCoachingDoc() {
+        coachingHistoryJob?.cancel()
+        coachingHistoryJob = null
         _selectedCoachingDoc.value = null
         _coachingHistory.value = emptyList()
     }
@@ -1589,60 +1642,62 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
         if (text.isBlank()) return
 
         viewModelScope.launch {
-            // 1. Insert user message to database
-            val userMsg = CoachingMessageEntity(documentId = doc.id, role = "user", content = text)
-            repository.insertCoachingMessage(userMsg)
+            try {
+                // Snapshot this document's history before appending the current message.
+                // The mentor client adds userMessage itself, and must never receive another document's history.
+                val historyBeforeMessage = repository.getCoachingMessagesForDocument(doc.id).first()
+                repository.insertCoachingMessage(
+                    CoachingMessageEntity(documentId = doc.id, role = "user", content = text)
+                )
+                _respondingCoachingDocumentIds.update { it + doc.id }
 
-            _isCoachingResponding.value = true
+                // Build omniscient user context summary ("Read all of my things" requirement)
+                val allDocs = documents.value
+                val allInsights = insights.value
+                val allTasks = learningTasks.value
 
-            // Build omniscient user context summary ("Read all of my things" requirement)
-            val allDocs = documents.value
-            val allInsights = insights.value
-            val allTasks = learningTasks.value
-
-            val contextBuilder = StringBuilder()
-            contextBuilder.append("=== USER'S FULL COGNITIVE STATE AND ENVIRONMENT ===\n")
-            contextBuilder.append("All Other Second Brain Documents:\n")
-            allDocs.filter { it.id != doc.id }.forEachIndexed { index, otherDoc ->
-                contextBuilder.append("- Title: \"${otherDoc.title}\" | Domains: ${otherDoc.domains} | Level: ${otherDoc.cognitiveLevel} | Summary: ${otherDoc.summary}\n")
-            }
-            contextBuilder.append("\nAll Active Cognitive Cards & Principles in Second Brain:\n")
-            allInsights.forEachIndexed { index, ins ->
-                val status = if (ins.isConfirmed) "Confirmed Principle" else "Candidate Insight"
-                contextBuilder.append("- Card: \"${ins.content}\" | Level: ${ins.cognitiveLevel} | Domains: ${ins.domains} | Status: $status\n")
-            }
-            contextBuilder.append("\nAll Tasks and Active Daily Supervision Actions:\n")
-            allTasks.forEachIndexed { index, t ->
-                val status = if (t.isCompleted) "Completed" else "Pending"
-                contextBuilder.append("- Task: \"${t.title}\" | Instruction: ${t.description} | Due Date: ${t.dueDate} | Status: $status\n")
-            }
-
-            val fullContext = contextBuilder.toString()
-            val studyContext = repository.getStudyArtifact(doc.id)?.let { artifact ->
-                artifact.mindmapMarkdownPath?.let { path -> vaultManager.readText(path).getOrNull() }
-            }
-            val coachDocumentContent = buildString {
-                append(doc.content)
-                if (!studyContext.isNullOrBlank()) {
-                    append("\n\n=== COMPLETE STUDY MARKDOWN ===\n")
-                    append(studyContext)
+                val contextBuilder = StringBuilder()
+                contextBuilder.append("=== USER'S FULL COGNITIVE STATE AND ENVIRONMENT ===\n")
+                contextBuilder.append("All Other Second Brain Documents:\n")
+                allDocs.filter { it.id != doc.id }.forEach { otherDoc ->
+                    contextBuilder.append("- Title: \"${otherDoc.title}\" | Domains: ${otherDoc.domains} | Level: ${otherDoc.cognitiveLevel} | Summary: ${otherDoc.summary}\n")
                 }
+                contextBuilder.append("\nAll Active Cognitive Cards & Principles in Second Brain:\n")
+                allInsights.forEach { insight ->
+                    val status = if (insight.isConfirmed) "Confirmed Principle" else "Candidate Insight"
+                    contextBuilder.append("- Card: \"${insight.content}\" | Level: ${insight.cognitiveLevel} | Domains: ${insight.domains} | Status: $status\n")
+                }
+                contextBuilder.append("\nAll Tasks and Active Daily Supervision Actions:\n")
+                allTasks.forEach { task ->
+                    val status = if (task.isCompleted) "Completed" else "Pending"
+                    contextBuilder.append("- Task: \"${task.title}\" | Instruction: ${task.description} | Due Date: ${task.dueDate} | Status: $status\n")
+                }
+
+                val fullContext = contextBuilder.toString()
+                val studyContext = repository.getStudyArtifact(doc.id)?.let { artifact ->
+                    artifact.mindmapMarkdownPath?.let { path -> vaultManager.readText(path).getOrNull() }
+                }
+                val coachDocumentContent = buildString {
+                    append(doc.content)
+                    if (!studyContext.isNullOrBlank()) {
+                        append("\n\n=== COMPLETE STUDY MARKDOWN ===\n")
+                        append(studyContext)
+                    }
+                }
+
+                val response = AiApiClient.chatWithMentor(
+                    docTitle = doc.title,
+                    docContent = coachDocumentContent,
+                    fullContextSummary = fullContext,
+                    chatHistory = historyBeforeMessage,
+                    userMessage = text
+                )
+                repository.insertCoachingMessage(
+                    CoachingMessageEntity(documentId = doc.id, role = "model", content = response)
+                )
+            } finally {
+                _respondingCoachingDocumentIds.update { it - doc.id }
             }
-
-            // 2. Fetch history and query Gemini
-            val response = AiApiClient.chatWithMentor(
-                docTitle = doc.title,
-                docContent = coachDocumentContent,
-                fullContextSummary = fullContext,
-                chatHistory = _coachingHistory.value,
-                userMessage = text
-            )
-
-            // 3. Insert assistant response to database
-            val coachMsg = CoachingMessageEntity(documentId = doc.id, role = "model", content = response)
-            repository.insertCoachingMessage(coachMsg)
-
-            _isCoachingResponding.value = false
         }
     }
 
@@ -1650,7 +1705,9 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
         val doc = _selectedCoachingDoc.value ?: return
         viewModelScope.launch {
             repository.clearCoachingMessagesForDocument(doc.id)
-            _coachingHistory.value = emptyList()
+            if (_selectedCoachingDoc.value?.id == doc.id) {
+                _coachingHistory.value = emptyList()
+            }
         }
     }
 

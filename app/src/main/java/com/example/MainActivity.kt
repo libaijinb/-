@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
     enableHighRefreshRate()
     enableEdgeToEdge()
     setContent {
-      MyApplicationTheme(darkTheme = true, dynamicColor = false) {
+      MyApplicationTheme(darkTheme = false, dynamicColor = false) {
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background
@@ -54,4 +54,3 @@ class MainActivity : ComponentActivity() {
     }
   }
 }
-

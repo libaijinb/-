@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LifeOS · 新拟态原型 v5</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  background: oklch(90% 0.007 260);
+  min-height: 100vh;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 48px 32px 80px; gap: 32px; flex-wrap: wrap;
+}
+::-webkit-scrollbar { width: 0; height: 0; }
+.pw { display:flex; flex-direction:column; align-items:center; gap:10px; }
+.pl { font-size:11px; font-weight:600; letter-spacing:0.14em; text-transform:uppercase;
+      color:oklch(48% 0.030 70); font-family:'JetBrains Mono',monospace; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+<script type="text/babel">
+const { useState } = React;
+// Light theme — 浅灰基底 · 翡翠清新 (原版 style.css :root)
+const T = {
+  bg:'oklch(93% 0.006 260)', surface:'oklch(99% 0.003 260)',
+  si:'oklch(88% 0.008 260)', fg:'oklch(15% 0.012 260)',
+  fg2:'oklch(38% 0.015 260)', muted:'oklch(55% 0.015 260)',
+  accent:'oklch(56% 0.22 165)', asoft:'oklch(56% 0.22 165 / 0.18)',
+  ok:'oklch(52% 0.18 150)', warn:'oklch(65% 0.16 85)',
+  danger:'oklch(58% 0.22 25)', border:'oklch(84% 0.010 260)',
+  mono:"'JetBrains Mono','SF Mono',monospace",
+};
+// 3 层新拟态阴影 (原版 light theme shadow system)
+const Sh = {
+  r:'5px 5px 10px rgba(0,0,0,0.18),12px 12px 24px rgba(0,0,0,0.10),24px 24px 48px rgba(0,0,0,0.05),-5px -5px 10px rgba(255,255,255,0.90),-12px -12px 24px rgba(255,255,255,0.65)',
+  i:'inset 3px 3px 7px rgba(0,0,0,0.18),inset 8px 8px 18px rgba(0,0,0,0.10),inset -3px -3px 7px rgba(255,255,255,0.90),inset -8px -8px 18px rgba(255,255,255,0.65)',
+  h:'7px 7px 14px rgba(0,0,0,0.18),16px 16px 32px rgba(0,0,0,0.10),32px 32px 64px rgba(0,0,0,0.05),-7px -7px 14px rgba(255,255,255,0.90),-16px -16px 32px rgba(255,255,255,0.65)',
+  p:'inset 4px 4px 9px rgba(0,0,0,0.16),inset 10px 10px 22px rgba(0,0,0,0.08),inset -2px -2px 6px rgba(255,255,255,0.50)',
+  f:'2px 2px 5px rgba(0,0,0,0.18),6px 6px 14px rgba(0,0,0,0.05),-2px -2px 5px rgba(255,255,255,0.90)',
+};
+// AndroidFrame
+function AndroidFrame({ children, time='9:41', battery=87 }) {
+  return (
+    <div style={{display:'inline-block',padding:10,background:'#1a1915',
+      borderRadius:44,boxShadow:'0 0 0 2px #2a2720,0 24px 64px rgba(0,0,0,0.35)'}}>
+      <div style={{position:'relative',borderRadius:36,overflow:'hidden',width:390,height:844,background:T.bg}}>
+        <div style={{position:'absolute',top:0,left:0,right:0,height:32,display:'flex',
+          alignItems:'center',justifyContent:'space-between',padding:'0 20px',
+          fontSize:12,fontWeight:600,color:T.fg,zIndex:20,pointerEvents:'none',background:T.bg}}>
+          <span style={{fontFamily:T.mono}}>{time}</span>
+          <div style={{display:'flex',alignItems:'center',gap:5}}>
+            <svg width="14" height="10" viewBox="0 0 14 10" fill={T.fg}>
+              <rect x="0" y="6" width="2" height="4" rx="0.5"/>
+              <rect x="4" y="4" width="2" height="6" rx="0.5"/>
+              <rect x="8" y="2" width="2" height="8" rx="0.5"/>
+              <rect x="12" y="0" width="2" height="10" rx="0.5"/>
+            </svg>
+            <div style={{width:22,height:11,border:`1.5px solid ${T.fg}`,borderRadius:3,padding:1.5}}>
+              <div style={{width:`${battery}%`,height:'100%',background:T.fg,borderRadius:1}}/>
+            </div>
+          </div>
+        </div>
+        <div style={{position:'absolute',top:9,left:'50%',transform:'translateX(-50%)',
+          width:14,height:14,background:'#0a0908',borderRadius:'50%',zIndex:30}}/>
+        <div style={{position:'absolute',top:32,left:0,right:0,bottom:22,overflow:'auto'}}>
+          {children}
+        </div>
+        <div style={{position:'absolute',bottom:6,left:'50%',transform:'translateX(-50%)',
+          width:100,height:4,background:'rgba(52,43,30,0.35)',borderRadius:999}}/>
+      </div>
+    </div>
+  );
+}
+// NeuCard
+function NeuCard({ children, inset=false, style={}, onClick }) {
+  const [hov,setHov]=useState(false); const [press,setPress]=useState(false);
+  const sh = press?Sh.p : inset?Sh.i : (hov&&onClick)?Sh.h : inset?Sh.i : Sh.r;
+  return (
+    <div onClick={onClick} onMouseEnter={()=>setHov(true)}
+      onMouseLeave={()=>{setHov(false);setPress(false);}}
+      onMouseDown={()=>onClick&&setPress(true)} onMouseUp={()=>setPress(false)}
+      style={{background:inset?T.si:T.surface,borderRadius:20,boxShadow:sh,
+        cursor:onClick?'pointer':'default',
+        transition:'box-shadow 0.2s,transform 0.15s',
+        transform:press&&onClick?'scale(0.985)':'scale(1)',padding:16,...style}}>
+      {children}
+    </div>
+  );
+}
+// TactileBtn
+function TactileBtn({ children, accent=false, small=false, onClick, style={} }) {
+  const [press,setPress]=useState(false);
+  return (
+    <div onClick={onClick} onMouseDown={()=>setPress(true)}
+      onMouseUp={()=>setPress(false)} onMouseLeave={()=>setPress(false)}
+      style={{display:'inline-flex',alignItems:'center',justifyContent:'center',gap:6,
+        background:accent?T.accent:T.surface,color:accent?'#fff':T.fg,
+        borderRadius:12,padding:small?'7px 14px':'10px 22px',
+        fontSize:small?12:14,fontWeight:600,boxShadow:press?Sh.p:Sh.r,
+        cursor:'pointer',userSelect:'none',
+        transition:'box-shadow 0.18s,transform 0.12s',
+        transform:press?'translateY(1px)':'translateY(0)',...style}}>
+      {children}
+    </div>
+  );
+}
+// Badge
+function Badge({ children, v='default' }) {
+  const m={default:{bg:T.si,c:T.fg2},accent:{bg:T.asoft,c:T.accent},
+    ok:{bg:'rgba(82,160,82,0.15)',c:T.ok},warn:{bg:'rgba(180,150,60,0.16)',c:T.warn},
+    danger:{bg:'rgba(180,60,40,0.15)',c:T.danger}};
+  const s=m[v]||m.default;
+  return <span style={{display:'inline-flex',alignItems:'center',gap:4,background:s.bg,
+    color:s.c,borderRadius:999,padding:'3px 9px',fontSize:11,fontWeight:600,letterSpacing:'0.04em'}}>
+    {children}</span>;
+}
+// ProgressRing
+function ProgressRing({ pct=0, size=52, stroke=5, color=T.accent, label }) {
+  const r=(size-stroke*2)/2, circ=2*Math.PI*r, dash=circ*(pct/100);
+  return (
+    <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:4}}>
+      <div style={{position:'relative',width:size,height:size}}>
+        <svg width={size} height={size} style={{transform:'rotate(-90deg)'}}>
+          <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={T.si} strokeWidth={stroke}/>
+          <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth={stroke}
+            strokeDasharray={`${dash} ${circ-dash}`} strokeLinecap="round"/>
+        </svg>
+        <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',
+          justifyContent:'center',fontSize:11,fontWeight:700,color:T.fg,fontFamily:T.mono}}>
+          {pct}
+        </div>
+      </div>
+      {label&&<div style={{fontSize:11,fontWeight:600,color:T.fg2,textAlign:'center',
+        maxWidth:52,lineHeight:1.3}}>{label}</div>}
+    </div>
+  );
+}
+// SectionLabel
+function SL({ children }) {
+  return <div style={{fontSize:10,fontWeight:600,letterSpacing:'0.14em',textTransform:'uppercase',
+    color:T.muted,marginBottom:8,fontFamily:T.mono,paddingTop:4}}>{children}</div>;
+}
+// TabBar
+const TABS=[{id:'today',l:'今日',i:'◎'},{id:'library',l:'知识库',i:'⊞'},
+  {id:'coach',l:'对话',i:'◈'},{id:'execute',l:'执行',i:'▷'}];
+function TabBar({ active, onChange }) {
+  return (
+    <div style={{display:'flex',background:T.bg,borderTop:`1px solid ${T.border}`,
+      boxShadow:'0 -2px 10px rgba(52,43,30,0.07)',padding:'7px 4px 3px'}}>
+      {TABS.map(tab=>{
+        const on=tab.id===active;
+        return (
+          <div key={tab.id} onClick={()=>onChange(tab.id)}
+            style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',
+              gap:2,padding:'5px 2px',cursor:'pointer',borderRadius:10,
+              background:on?T.asoft:'transparent',transition:'background 0.18s'}}>
+            <span style={{fontSize:15,lineHeight:1,color:on?T.accent:T.muted}}>{tab.i}</span>
+            <span style={{fontSize:9,fontWeight:on?700:500,color:on?T.accent:T.muted,
+              letterSpacing:'0.03em'}}>{tab.l}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+// TodayScreen
+function TodayScreen() {
+  const [mode,setMode]=useState('c');
+  const [done,setDone]=useState({});
+  const habits=[{id:'h1',l:'冥想',p:100,c:T.ok},{id:'h2',l:'阅读',p:67,c:T.accent},
+    {id:'h3',l:'运动',p:33,c:T.warn},{id:'h4',l:'写作',p:0,c:T.muted}];
+  const tasks=[
+    {id:'t1',title:'完成第三章笔记',domain:'学习',mins:45,od:false},
+    {id:'t2',title:'回复导师邮件',  domain:'工作',mins:15,od:true },
+    {id:'t3',title:'整理知识图谱',  domain:'学习',mins:30,od:false},
+  ];
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100%',background:T.bg}}>
+      <div style={{flex:1,overflowY:'auto',padding:'14px 14px 0'}}>
+        {/* Header */}
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:10}}>
+          <div>
+            <div style={{fontSize:10,color:T.muted,fontFamily:T.mono,letterSpacing:'0.1em',marginBottom:2}}>
+              2026·07·23 THU</div>
+            <div style={{fontSize:20,fontWeight:700,color:T.fg}}>今日工作台</div>
+          </div>
+          <NeuCard style={{padding:'6px 10px',textAlign:'center'}}>
+            <div style={{fontSize:9,color:T.muted,fontFamily:T.mono,marginBottom:1}}>专注</div>
+            <div style={{fontSize:14,fontWeight:700,color:T.accent,fontFamily:T.mono}}>02:34</div>
+          </NeuCard>
+        </div>
+        {/* AI Insight */}
+        <NeuCard inset style={{marginBottom:12,padding:'9px 11px'}}>
+          <div style={{display:'flex',gap:7}}>
+            <span style={{fontSize:12,color:T.accent,flexShrink:0,marginTop:1}}>◈</span>
+            <div>
+              <div style={{fontSize:9,fontWeight:700,color:T.accent,letterSpacing:'0.08em',marginBottom:3}}>
+                今日判断</div>
+              <div style={{fontSize:11.5,color:T.fg2,lineHeight:1.55}}>
+                1 项逾期任务需优先处理。阅读习惯完成率 67%，建议深度工作前先完成阅读。</div>
+            </div>
+          </div>
+        </NeuCard>
+        {/* Habits */}
+        <SL>习惯追踪</SL>
+        <div style={{display:'flex',justifyContent:'space-around',marginBottom:14}}>
+          {habits.map(h=><ProgressRing key={h.id} pct={h.p} size={52} color={h.c} label={h.l}/>)}
+        </div>
+        {/* Mode */}
+        <div style={{display:'flex',gap:8,marginBottom:12}}>
+          {[['c','候选行动'],['w','工作区']].map(([m,l])=>(
+            <div key={m} onClick={()=>setMode(m)} style={{flex:1,textAlign:'center',
+              padding:'7px 0',borderRadius:10,cursor:'pointer',
+              background:mode===m?T.surface:T.si,
+              boxShadow:mode===m?Sh.r:Sh.i}}>
+              <span style={{fontSize:12,fontWeight:600,color:mode===m?T.accent:T.muted}}>{l}</span>
+            </div>
+          ))}
+        </div>
+        {/* Task cards */}
+        {tasks.map(t=>(
+          <NeuCard key={t.id} style={{marginBottom:10,padding:'11px 13px'}}>
+            <div style={{display:'flex',justifyContent:'space-between',
+              alignItems:'flex-start',gap:8}}>
+              <div style={{flex:1}}>
+                <div style={{fontSize:13.5,fontWeight:600,color:T.fg,marginBottom:5,
+                  textDecoration:done[t.id]?'line-through':'none',
+                  opacity:done[t.id]?0.4:1}}>{t.title}</div>
+                <div style={{display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}}>
+                  <Badge>{t.domain}</Badge>
+                  {t.od&&<Badge v="danger">逾期</Badge>}
+                  <span style={{fontSize:11,color:T.muted,fontFamily:T.mono}}>{t.mins}min</span>
+                </div>
+              </div>
+              <TactileBtn small accent={!done[t.id]}
+                onClick={()=>setDone(d=>({...d,[t.id]:!d[t.id]}))}
+                style={{flexShrink:0,whiteSpace:'nowrap'}}>
+                {done[t.id]?'已完成':'加入今日'}
+              </TactileBtn>
+            </div>
+          </NeuCard>
+        ))}
+      </div>
+      {/* Quick capture */}
+      <div style={{padding:'8px 14px 10px',borderTop:`1px solid ${T.border}`}}>
+        <NeuCard inset style={{padding:'9px 12px',display:'flex',gap:8,alignItems:'center'}}>
+          <input placeholder="快速记录…" style={{flex:1,border:'none',background:'transparent',
+            fontSize:13,color:T.fg,outline:'none',fontFamily:'inherit'}}/>
+          <TactileBtn accent small>⊕</TactileBtn>
+        </NeuCard>
+      </div>
+    </div>
+  );
+}
+// LibraryScreen
+function LibraryScreen() {
+  const [mode,setMode]=useState('books');
+  const books=[
+    {id:'b1',title:'深度工作',pct:76,read:189,total:248},
+    {id:'b2',title:'原则',    pct:32,read:102,total:320},
+    {id:'b3',title:'思考快与慢',pct:58,read:203,total:350},
+    {id:'b4',title:'刻意练习',pct:91,read:267,total:294},
+  ];
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100%',background:T.bg,padding:'14px 14px 0'}}>
+      <div style={{fontSize:20,fontWeight:700,color:T.fg,marginBottom:12}}>知识库</div>
+      {/* Search */}
+      <NeuCard inset style={{padding:'9px 13px',display:'flex',gap:8,alignItems:'center',marginBottom:12}}>
+        <span style={{color:T.muted,fontSize:14}}>⌕</span>
+        <input placeholder="搜索书籍、笔记…" style={{flex:1,border:'none',background:'transparent',
+          fontSize:13,color:T.fg,outline:'none',fontFamily:'inherit'}}/>
+      </NeuCard>
+      {/* Mode tabs */}
+      <div style={{display:'flex',gap:6,marginBottom:14}}>
+        {[['books','书籍'],['notes','笔记'],['graph','图谱']].map(([m,l])=>(
+          <div key={m} onClick={()=>setMode(m)} style={{padding:'5px 14px',borderRadius:999,
+            cursor:'pointer',background:mode===m?T.surface:T.si,
+            boxShadow:mode===m?Sh.r:Sh.f}}>
+            <span style={{fontSize:12,fontWeight:600,color:mode===m?T.accent:T.muted}}>{l}</span>
+          </div>
+        ))}
+      </div>
+      <SL>最近阅读</SL>
+      <div style={{flex:1,overflowY:'auto'}}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,paddingBottom:12}}>
+          {books.map(b=>(
+            <NeuCard key={b.id} style={{padding:'12px 12px'}}>
+              <div style={{width:32,height:42,borderRadius:4,background:T.asoft,
+                display:'flex',alignItems:'center',justifyContent:'center',
+                fontSize:9,fontWeight:700,color:T.accent,marginBottom:8,
+                letterSpacing:'0.04em'}}>书</div>
+              <div style={{fontSize:12,fontWeight:700,color:T.fg,marginBottom:4,
+                lineHeight:1.3}}>{b.title}</div>
+              <div style={{fontSize:10,color:T.muted,marginBottom:6,fontFamily:T.mono}}>
+                {b.read}/{b.total}页</div>
+              <div style={{height:4,borderRadius:999,background:T.si,overflow:'hidden'}}>
+                <div style={{height:'100%',width:`${b.pct}%`,borderRadius:999,
+                  background:T.accent,transition:'width 0.3s'}}/>
+              </div>
+              <div style={{fontSize:10,color:T.accent,fontWeight:600,
+                fontFamily:T.mono,marginTop:4}}>{b.pct}%</div>
+            </NeuCard>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+// CoachScreen
+function CoachScreen() {
+  const [input,setInput]=useState('');
+  const convos=[
+    {id:'v1',title:'周目标复盘',preview:'本周完成率 78%，超出计划 3 项…',time:'2天前'},
+    {id:'v2',title:'深度工作策略',preview:'建议在上午 9–11 点安排专注时段…',time:'昨天'},
+    {id:'v3',title:'情绪压力分析',preview:'检测到近期专注度下降，建议…',time:'今天'},
+  ];
+  const msgs=[
+    {role:'ai', text:'根据你本周的数据，学习连续天数达到 5 天，但周三出现中断。建议明天补一次短时阅读。'},
+    {role:'me', text:'好的，我会安排 20 分钟。另外，有什么提高专注的建议？'},
+    {role:'ai', text:'推荐使用番茄工作法：25分钟专注 + 5分钟休息。你的历史数据显示下午 3 点专注度最高。'},
+  ];
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100%',background:T.bg}}>
+      <div style={{padding:'14px 14px 10px',borderBottom:`1px solid ${T.border}`}}>
+        <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:10}}>
+          <span style={{fontSize:16,color:T.accent}}>◈</span>
+          <div style={{fontSize:18,fontWeight:700,color:T.fg}}>AI 成长伙伴</div>
+        </div>
+        <SL>历史对话</SL>
+        <div style={{display:'flex',flexDirection:'column',gap:7}}>
+          {convos.map(c=>(
+            <NeuCard key={c.id} onClick={()=>{}} style={{padding:'9px 12px'}}>
+              <div style={{display:'flex',justifyContent:'space-between',marginBottom:3}}>
+                <span style={{fontSize:13,fontWeight:600,color:T.fg}}>{c.title}</span>
+                <span style={{fontSize:10,color:T.muted,fontFamily:T.mono}}>{c.time}</span>
+              </div>
+              <div style={{fontSize:11.5,color:T.fg2,lineHeight:1.4}}>{c.preview}</div>
+            </NeuCard>
+          ))}
+        </div>
+      </div>
+      {/* Active chat */}
+      <div style={{flex:1,overflowY:'auto',padding:'10px 14px',display:'flex',flexDirection:'column',gap:8}}>
+        {msgs.map((m,i)=>(
+          <div key={i} style={{display:'flex',justifyContent:m.role==='me'?'flex-end':'flex-start'}}>
+            <div style={{maxWidth:'82%',padding:'9px 12px',borderRadius:14,
+              background:m.role==='me'?T.accent:T.surface,
+              color:m.role==='me'?'#fff':T.fg,
+              boxShadow:m.role==='me'?'none':Sh.f,
+              fontSize:12.5,lineHeight:1.55}}>
+              {m.text}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{padding:'8px 14px 10px',borderTop:`1px solid ${T.border}`}}>
+        <NeuCard inset style={{padding:'9px 12px',display:'flex',gap:8,alignItems:'center'}}>
+          <input value={input} onChange={e=>setInput(e.target.value)}
+            placeholder="向 AI 提问…" style={{flex:1,border:'none',background:'transparent',
+            fontSize:13,color:T.fg,outline:'none',fontFamily:'inherit'}}/>
+          <TactileBtn accent small onClick={()=>setInput('')}>发送</TactileBtn>
+        </NeuCard>
+      </div>
+    </div>
+  );
+}
+// ExecuteScreen
+function ExecuteScreen() {
+  const [mode,setMode]=useState('today');
+  const [done,setDone]=useState({e4:true});
+  const tasks=[
+    {id:'e1',title:'完成第三章笔记', domain:'学习',due:'07-23',mins:45,od:false},
+    {id:'e2',title:'回复导师邮件',   domain:'工作',due:'逾期', mins:15,od:true },
+    {id:'e3',title:'整理知识图谱',   domain:'学习',due:'07-25',mins:30,od:false},
+    {id:'e4',title:'代码复习 Hooks', domain:'学习',due:'07-22',mins:60,od:false},
+  ];
+  const doneCount=Object.values(done).filter(Boolean).length;
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100%',background:T.bg}}>
+      <div style={{padding:'14px 14px 10px'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
+          <div style={{fontSize:20,fontWeight:700,color:T.fg}}>执行中心</div>
+          <Badge v="accent">{doneCount}/{tasks.length} 已完成</Badge>
+        </div>
+        <div style={{display:'flex',gap:8}}>
+          {[['today','今日'],['all','全部']].map(([m,l])=>(
+            <div key={m} onClick={()=>setMode(m)} style={{padding:'5px 16px',borderRadius:999,
+              cursor:'pointer',background:mode===m?T.surface:T.si,
+              boxShadow:mode===m?Sh.r:Sh.f}}>
+              <span style={{fontSize:12,fontWeight:600,color:mode===m?T.accent:T.muted}}>{l}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{flex:1,overflowY:'auto',padding:'0 14px 12px',display:'flex',flexDirection:'column',gap:10}}>
+        {tasks.map(t=>(
+          <NeuCard key={t.id} style={{padding:'12px 13px',
+            opacity:done[t.id]?0.65:1,transition:'opacity 0.2s'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:8}}>
+              <div style={{flex:1}}>
+                <div style={{fontSize:13.5,fontWeight:600,color:T.fg,marginBottom:5,
+                  textDecoration:done[t.id]?'line-through':'none'}}>{t.title}</div>
+                <div style={{display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}}>
+                  <Badge>{t.domain}</Badge>
+                  {t.od?<Badge v="danger">逾期 {t.due}</Badge>
+                    :<span style={{fontSize:11,color:T.muted,fontFamily:T.mono}}>截止 {t.due}</span>}
+                  <span style={{fontSize:11,color:T.muted,fontFamily:T.mono}}>{t.mins}min</span>
+                </div>
+              </div>
+              <TactileBtn small accent={!done[t.id]}
+                onClick={()=>setDone(d=>({...d,[t.id]:!d[t.id]}))}
+                style={{flexShrink:0,whiteSpace:'nowrap'}}>
+                {done[t.id]?'已完成':'完成行动'}
+              </TactileBtn>
+            </div>
+          </NeuCard>
+        ))}
+      </div>
+    </div>
+  );
+}
+// AppPhone — per-phone state machine
+function AppPhone({ initial }) {
+  const [tab, setTab] = useState(initial);
+  const screens = { today:TodayScreen, library:LibraryScreen, coach:CoachScreen, execute:ExecuteScreen };
+  const Screen = screens[tab];
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100%'}}>
+      <div style={{flex:1,overflow:'hidden',position:'relative'}}>
+        <Screen />
+      </div>
+      <TabBar active={tab} onChange={setTab}/>
+    </div>
+  );
+}
+
+// App — 4 phones side by side
+const PHONES=[
+  {id:'p1',initial:'today',  label:'今日'},
+  {id:'p2',initial:'library',label:'知识库'},
+  {id:'p3',initial:'coach',  label:'对话'},
+  {id:'p4',initial:'execute',label:'执行'},
+];
+function App() {
+  return (
+    <>
+      {PHONES.map(p=>(
+        <div key={p.id} className="pw">
+          <AndroidFrame time="9:41" battery={87}>
+            <AppPhone initial={p.initial}/>
+          </AndroidFrame>
+          <div className="pl">{p.label}</div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

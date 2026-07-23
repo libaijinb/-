@@ -7,7 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val ColorWhite = androidx.compose.ui.graphics.Color(0xFFFDFBF6)
+private val ColorWhite = androidx.compose.ui.graphics.Color.White
 
 private val ConsoleColorScheme = lightColorScheme(
     primary = AccentColor,
@@ -32,11 +32,11 @@ private val ConsoleColorScheme = lightColorScheme(
 )
 
 private val ConsoleShapes = Shapes(
-    extraSmall = RoundedCornerShape(3.dp),
-    small = RoundedCornerShape(5.dp),
-    medium = RoundedCornerShape(7.dp),
-    large = RoundedCornerShape(8.dp),
-    extraLarge = RoundedCornerShape(8.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable

@@ -956,55 +956,58 @@ fun TodayMindMap(
     tasks: List<LearningTaskEntity>,
     habits: List<HabitEntity>,
     insights: List<InsightEntity>,
-    documents: List<DocumentEntity>
+    documents: List<DocumentEntity>,
+    full: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     var expandedBranches by rememberSaveable {
         mutableStateOf(setOf("action", "habit", "insight"))
     }
     val sourceNames = remember(documents) { documents.associate { it.id to it.title } }
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 176.dp).testTag("today_mind_map").tactileBevel(TactileSurfaceState.Raised, 7.dp),
-        color = SurfaceColor,
-        shape = RoundedCornerShape(7.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule)
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (full) 390.dp else 190.dp)
+            .testTag("today_mind_map")
+            .tactileBevel(TactileSurfaceState.Inset, 20.dp),
+        color = com.example.ui.theme.SurfaceInset,
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
+                modifier = Modifier.tactileBevel(TactileSurfaceState.Flat, 13.dp),
                 color = AccentColor,
-                shape = RoundedCornerShape(6.dp)
+                contentColor = Color.White,
+                shape = RoundedCornerShape(13.dp),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
             ) {
                 Column(
-                    Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("今日", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("今日", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(
-                        "${tasks.size + habits.size + insights.size}",
-                        color = Color.White.copy(alpha = 0.78f),
-                        style = MaterialTheme.typography.labelSmall
+                        "${tasks.size} 行动 · ${habits.size} 习惯 · ${insights.size} 认知",
+                        color = Color.White.copy(alpha = 0.84f),
+                        fontSize = 9.sp
                     )
                 }
             }
-            Box(Modifier.width(16.dp).height(1.dp).background(AccentColor.copy(alpha = 0.72f)))
-            Column(
-                Modifier.weight(1f).drawBehind {
-                    if (size.height > 36f) {
-                        drawLine(
-                            color = BorderRule,
-                            start = Offset(0f, 18.dp.toPx()),
-                            end = Offset(0f, size.height - 18.dp.toPx()),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
-                },
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().then(if (full) Modifier.weight(1f) else Modifier),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 XMindTodayBranch(
+                    modifier = Modifier.weight(1f),
                     label = "行动",
-                    color = WarmHighlight,
                     values = tasks.map { task ->
                         DailyMindLeaf(
                             title = task.title,
@@ -1015,20 +1018,20 @@ fun TodayMindMap(
                         )
                     },
                     expanded = "action" in expandedBranches,
+                    maxItems = if (full) 8 else 3,
                     onToggle = { expandedBranches = expandedBranches.toggle("action") }
                 )
                 XMindTodayBranch(
+                    modifier = Modifier.weight(1f),
                     label = "习惯",
-                    color = SignalBlue,
-                    values = habits.map { habit ->
-                        DailyMindLeaf(habit.title, habit.primaryDomainId)
-                    },
+                    values = habits.map { habit -> DailyMindLeaf(habit.title, habit.primaryDomainId) },
                     expanded = "habit" in expandedBranches,
+                    maxItems = if (full) 8 else 3,
                     onToggle = { expandedBranches = expandedBranches.toggle("habit") }
                 )
                 XMindTodayBranch(
+                    modifier = Modifier.weight(1f),
                     label = "认知",
-                    color = AccentColor,
                     values = insights.map { insight ->
                         DailyMindLeaf(
                             title = insight.content,
@@ -1039,6 +1042,7 @@ fun TodayMindMap(
                         )
                     },
                     expanded = "insight" in expandedBranches,
+                    maxItems = if (full) 8 else 3,
                     onToggle = { expandedBranches = expandedBranches.toggle("insight") }
                 )
             }
@@ -1050,83 +1054,67 @@ private data class DailyMindLeaf(val title: String, val meta: String)
 
 @Composable
 private fun XMindTodayBranch(
+    modifier: Modifier,
     label: String,
-    color: Color,
     values: List<DailyMindLeaf>,
     expanded: Boolean,
+    maxItems: Int,
     onToggle: () -> Unit
 ) {
-    Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 20.dp).width(14.dp).height(1.dp).background(BorderRule))
-        Surface(
-            modifier = Modifier.clickable(enabled = values.isNotEmpty(), onClick = onToggle),
-            color = color.copy(alpha = 0.10f),
-            shape = RoundedCornerShape(5.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.45f))
+    Surface(
+        modifier = modifier
+            .clickable(enabled = values.isNotEmpty(), onClick = onToggle)
+            .tactileBevel(TactileSurfaceState.Flat, 13.dp),
+        color = SurfaceColor,
+        shape = RoundedCornerShape(13.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                Modifier.padding(start = 9.dp, end = 5.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(label, color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = AccentColor, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 if (values.isNotEmpty()) {
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
                         contentDescription = if (expanded) "收起${label}分支" else "展开${label}分支",
-                        tint = color,
-                        modifier = Modifier.size(18.dp)
+                        tint = AccentColor,
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
-        }
-        Box(Modifier.padding(top = 20.dp).width(10.dp).height(1.dp).background(color.copy(alpha = 0.55f)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (values.isEmpty()) {
-                Text(
-                    "未加入工作区",
-                    color = MutedColor,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            } else if (expanded) {
-                values.forEach { value ->
-                    Column(
-                        Modifier.fillMaxWidth().drawBehind {
-                            drawLine(
-                                color = color.copy(alpha = 0.48f),
-                                start = Offset(0f, size.height),
-                                end = Offset(size.width, size.height),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                        }.padding(start = 7.dp, end = 4.dp, bottom = 5.dp)
-                    ) {
-                        Text(
-                            value.title,
-                            color = FgColor,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (value.meta.isNotBlank()) {
-                            Text(
-                                value.meta,
-                                color = MutedColor,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+            if (expanded) {
+                if (values.isEmpty()) {
+                    MindMapItem("暂无内容")
+                } else {
+                    values.take(maxItems).forEach { value -> MindMapItem(value.title) }
                 }
             } else {
-                Text(
-                    "${values.size} 项",
-                    color = MutedColor,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
+                MindMapItem("${values.size} 项")
             }
         }
+    }
+}
+
+@Composable
+private fun MindMapItem(text: String) {
+    Surface(
+        color = com.example.ui.theme.SurfaceInset,
+        shape = RoundedCornerShape(8.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Text(
+            text = text,
+            color = Fg2Color,
+            fontSize = 9.sp,
+            lineHeight = 12.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp)
+        )
     }
 }
 

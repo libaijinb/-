@@ -537,31 +537,40 @@ object AiApiClient {
      * Conduct mentoring chat sessions for a specific document with full context awareness and active tool-calling suggestions.
      */
     suspend fun generateWorkspaceDailyAdvice(
+        todayRecordsSummary: String,
         todayCandidatesSummary: String,
         workspaceSummary: String,
-        completedSummary: String,
+        progressSummary: String,
         recentContextSummary: String,
         language: String = "中文"
     ): String {
         val isEnglish = language.equals("English", ignoreCase = true) || language.equals("en", ignoreCase = true)
         val responseLanguage = if (isEnglish) "Respond in English." else "Respond in Chinese."
         val prompt = """
-            You are the user's Daily Mindful Advisor.
-            The user explicitly selected the following items for TODAY:
+            You write the user's daily summary from their personal records. Be accurate, candid, and useful.
+
+            Today's direct records and check-ins:
+            $todayRecordsSummary
+
+            Items the user selected for TODAY:
             $todayCandidatesSummary
 
-            The following items are in the CURRENT WORKSPACE:
+            Items currently in the workspace:
             $workspaceSummary
 
-            Completion and check-in state:
-            $completedSummary
+            Current task progress (completion timestamps may be unavailable):
+            $progressSummary
 
-            Recent supporting context:
+            Recent supporting material:
             $recentContextSummary
 
-            Give a concise, evidence-based daily judgment. Only recommend items the user explicitly added
-            to today. Explain what is already in the workspace, what remains outside it, and the smallest
-            next action. $responseLanguage
+            Write a concise, natural Markdown daily summary, not a rigid report. Start by saying what the
+            records show the user actually did today. When the evidence shows a gap, avoidance pattern,
+            contradiction, or a plan without follow-through, point it out plainly but fairly. Then give one
+            to three concrete next actions that follow from the user's own records. Use short paragraphs;
+            use bullets only when they make the next actions clearer. Do not invent events, completion times,
+            feelings, or progress that are not in the supplied records. Do not force headings such as
+            "What I did", "Problems", or "Suggestions". $responseLanguage
         """.trimIndent()
         return try {
             getCompletion(
@@ -569,9 +578,14 @@ object AiApiClient {
                 userPrompt = prompt,
                 temperature = 0.5f,
                 responseJson = false
-            ) ?: if (isEnglish) "No daily judgment yet." else "今天还没有足够的判断依据。"
+            ) ?: if (isEnglish) {
+                "There is not enough of today's record to write a useful summary yet. Add a quick note, check in a habit, or choose an action first."
+            } else {
+                "今天留下的记录还不够，暂时不能写出有用的总结。先记一条想法、完成一次习惯打卡，或选定一个行动再来。"
+            }
         } catch (e: Exception) {
-            if (isEnglish) "Daily judgment is temporarily unavailable." else "今日判断暂时不可用。"
+            if (isEnglish) "Today's summary is temporarily unavailable. Your records are still kept locally."
+            else "今日总结暂时无法生成，但你的记录仍保留在本地。"
         }
     }
 

@@ -67,7 +67,7 @@ fun Modifier.tactileBevel(
             CssShadowLayer(darkEdge.copy(alpha = 0.14f), 12.dp, 12.dp, 24.dp),
             CssShadowLayer(darkEdge.copy(alpha = 0.07f), 24.dp, 24.dp, 48.dp),
             CssShadowLayer(lightEdge.copy(alpha = 0.98f), (-5).dp, (-5).dp, 10.dp),
-            CssShadowLayer(lightEdge.copy(alpha = 0.74f), (-12).dp, (-12).dp, 24.dp)
+            CssShadowLayer(lightEdge.copy(alpha = 0.38f), (-6).dp, (-6).dp, 10.dp)
         )
         flat -> listOf(
             CssShadowLayer(darkEdge.copy(alpha = 0.18f), 2.dp, 2.dp, 5.dp),

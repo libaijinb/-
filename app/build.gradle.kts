@@ -126,4 +126,5 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
   implementation(libs.pdfbox.android)
+  implementation(libs.kyant.backdrop)
 }

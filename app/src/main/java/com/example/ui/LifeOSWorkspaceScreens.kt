@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -120,6 +121,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -151,6 +153,9 @@ import com.example.ui.theme.BorderRule
 import com.example.ui.theme.DangerColor
 import com.example.ui.theme.Fg2Color
 import com.example.ui.theme.FgColor
+import com.example.ui.theme.LiquidAmbientBackground
+import com.example.ui.theme.LiquidGlassTier
+import com.example.ui.theme.LocalBottomDockInset
 import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SignalBlue
 import com.example.ui.theme.SurfaceColor
@@ -159,6 +164,7 @@ import com.example.ui.theme.TactileKey
 import com.example.ui.theme.TactilePanel
 import com.example.ui.theme.TactileSurfaceState
 import com.example.ui.theme.WarmHighlight
+import com.example.ui.theme.liquidGlass
 import com.example.ui.theme.neumorphicRaised
 import com.example.ui.theme.neumorphicInset
 import com.example.ui.theme.neumorphicFlat
@@ -225,6 +231,11 @@ fun TodayWorkspaceScreen(
             .mapNotNull { item -> insights.firstOrNull { it.id == item.itemId } }
     }
     val todayCandidates = remember(dailyItems) { dailyItems.filterNot { it.isInWorkspace } }
+    val documentById = remember(documents) { documents.associateBy { it.id } }
+    val checkedHabitIds = remember(checkIns, today) {
+        checkIns.filter { it.date == today }.mapTo(mutableSetOf()) { it.habitId }
+    }
+    val bottomDockInset = LocalBottomDockInset.current
 
     val vaultPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::connectVault)
@@ -259,27 +270,35 @@ fun TodayWorkspaceScreen(
                 onBack = { showTodayMindMap = false }
             )
         } else Scaffold(
-        containerColor = BgColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomDockInset)
+            )
+        },
         bottomBar = {
-            Surface(color = BgColor, tonalElevation = 0.dp) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    QuickCaptureBar(
-                        value = capture,
-                        onValueChange = { capture = it },
-                        onSave = {
-                            if (capture.isNotBlank()) {
-                                viewModel.addFlashNote(capture)
-                                capture = ""
-                            }
-                        },
-                        onImport = onImportClick
-                    )
-                }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomDockInset + 6.dp)
+            ) {
+                QuickCaptureBar(
+                    value = capture,
+                    onValueChange = { capture = it },
+                    onSave = {
+                        if (capture.isNotBlank()) {
+                            viewModel.addFlashNote(capture)
+                            capture = ""
+                        }
+                    },
+                    onImport = onImportClick
+                )
             }
         }
     ) { padding ->
-        WorkspaceLazyColumn(Modifier.padding(padding)) {
+        WorkspaceLazyColumn(Modifier.padding(padding), includeBottomDockInset = false) {
             item {
                 VaultTopLine(
                     isExternal = vaultStatus.isExternal,
@@ -354,7 +373,7 @@ fun TodayWorkspaceScreen(
                 items(workspaceTasks, key = { "today-task-${it.id}" }) { task ->
                     ActionWorkspaceCard(
                         task = task,
-                        source = documents.firstOrNull { it.id == task.linkedDocId },
+                        source = task.linkedDocId?.let(documentById::get),
                         onOpen = { actionDetail = task },
                         onComplete = { viewModel.toggleTask(task) },
                         onRemove = { viewModel.setInWorkspace("action", task.id, false) },
@@ -379,7 +398,7 @@ fun TodayWorkspaceScreen(
                 item { QuietEmptyRow("还没有需要坚持的习惯", "从一个足够小、今天能做到的行为开始。") }
             } else {
                 items(workspaceHabits, key = { "habit-${it.id}" }) { habit ->
-                    val checked = checkIns.any { it.habitId == habit.id && it.date == today }
+                    val checked = habit.id in checkedHabitIds
                     HabitRow(
                         habit = habit,
                         checked = checked,
@@ -403,7 +422,7 @@ fun TodayWorkspaceScreen(
                 item { QuietEmptyRow("还没有形成认知", "记录真实经历后，AI 提炼的候选认知会出现在这里。") }
             } else {
                 items(workspaceInsights, key = { "insight-${it.id}" }) { insight ->
-                    val source = documents.firstOrNull { it.id == insight.documentId }
+                    val source = insight.documentId?.let(documentById::get)
                     CognitionRow(insight, source, onClick = { viewModel.selectTab(1) }, onSource = {
                         source?.let(onDocClick)
                     }, onRemove = { viewModel.setInWorkspace("insight", insight.id, false) }, onEditDomains = {
@@ -559,14 +578,22 @@ fun LibraryWorkspaceScreen(
     }
 
     Scaffold(
-        containerColor = BgColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        containerColor = Color.Transparent,
+        snackbarHost = {
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier.padding(bottom = LocalBottomDockInset.current)
+            )
+        }
     ) { scaffoldPadding ->
         Box(Modifier.fillMaxSize().padding(scaffoldPadding)) {
     if (mode >= 2) {
         Column(
-            modifier = Modifier.fillMaxSize().statusBarsPadding().background(BgColor).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Transparent)
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = LocalBottomDockInset.current + 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(36.dp),
@@ -609,7 +636,7 @@ fun LibraryWorkspaceScreen(
                 }
             }
         }
-    } else WorkspaceLazyColumn(Modifier.statusBarsPadding()) {
+    } else WorkspaceLazyColumn {
         item {
             WorkspaceHeader(
                 eyebrow = if (vaultStatus.isExternal) "已连接 · ${vaultStatus.location}" else "App 私有 Markdown",
@@ -970,11 +997,16 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
     }
 
     val doc = selectedDoc ?: return
+    val bottomDockInset = LocalBottomDockInset.current
     Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding().background(BgColor)
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+            .background(Color.Transparent)
+            .padding(bottom = bottomDockInset)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(68.dp).background(BgColor).padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().height(68.dp).background(Color.Transparent).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CoachHeaderBackButton(onClick = viewModel::exitCoachingDoc)
@@ -1030,7 +1062,7 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
 
         HorizontalDivider(color = BorderRule)
         Column(
-            modifier = Modifier.fillMaxWidth().background(BgColor).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth().background(Color.Transparent).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
@@ -1271,18 +1303,18 @@ private fun PrototypeIconButton(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.size(36.dp).tactileBevel(TactileSurfaceState.Flat, 12.dp),
-        color = SurfaceColor,
-        contentColor = tint,
-        shape = RoundedCornerShape(12.dp),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .liquidGlass(tier = LiquidGlassTier.Pill, cornerRadius = 14.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize().semantics { this.contentDescription = contentDescription },
-            contentAlignment = Alignment.Center
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides tint
         ) {
             content()
         }
@@ -1291,22 +1323,21 @@ private fun PrototypeIconButton(
 
 @Composable
 private fun CoachHeaderBackButton(onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(40.dp).tactileBevel(TactileSurfaceState.Raised, 14.dp),
-        color = SurfaceColor,
-        contentColor = Fg2Color,
-        shape = RoundedCornerShape(14.dp),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .liquidGlass(tier = LiquidGlassTier.Pill, cornerRadius = 14.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "退出当前对话",
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "退出当前对话",
+            tint = Fg2Color,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -1316,29 +1347,26 @@ private fun EmbeddedSendButton(
     onClick: () -> Unit,
     contentDescription: String
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
+    val shape = RoundedCornerShape(18.dp)
+    Box(
         modifier = Modifier
             .width(52.dp)
-            .height(34.dp)
-            .tactileBevel(
-                TactileSurfaceState.Raised,
-                17.dp
-            ),
-        color = AccentColor,
-        contentColor = Color.White,
-        shape = RoundedCornerShape(17.dp),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                Icons.AutoMirrored.Filled.Send,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(15.dp)
+            .height(36.dp)
+            .liquidGlass(
+                tier = if (enabled) LiquidGlassTier.Pill else LiquidGlassTier.Inset,
+                cornerRadius = 18.dp,
+                tintOverride = if (enabled) AccentColor.copy(alpha = 0.94f) else SurfaceInset.copy(alpha = 0.7f)
             )
-        }
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.Send,
+            contentDescription = contentDescription,
+            tint = if (enabled) Color.White else MutedColor,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -1384,10 +1412,20 @@ private fun PrototypeCheckButton(
         label = "check-completion-pulse-alpha"
     )
 
-    Box(Modifier.size(25.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
         Box(
             Modifier
-                .fillMaxSize()
+                .size(24.dp)
                 .graphicsLayer {
                     scaleX = pulseScale
                     scaleY = pulseScale
@@ -1395,40 +1433,34 @@ private fun PrototypeCheckButton(
                 }
                 .background(AccentSoftColor, CircleShape)
         )
-        Surface(
-            onClick = onClick,
-            interactionSource = interactionSource,
-            modifier = modifier
-                .fillMaxSize()
+        Box(
+            modifier = Modifier
+                .size(24.dp)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
                 }
-                .tactileBevel(
-                    when {
-                        pressed -> TactileSurfaceState.Pressed
-                        checked -> TactileSurfaceState.Flat
-                        else -> TactileSurfaceState.Inset
+                .liquidGlass(
+                    tier = when {
+                        pressed -> LiquidGlassTier.Pill
+                        checked -> LiquidGlassTier.Pill
+                        else -> LiquidGlassTier.Inset
                     },
-                    9.dp
-                ),
-            color = containerColor,
-            contentColor = Color.White,
-            shape = RoundedCornerShape(9.dp),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp
+                    cornerRadius = 9.dp,
+                    tintOverride = if (checked) containerColor.copy(alpha = 0.94f) else null
+                )
+                .clip(RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AnimatedVisibility(
-                    visible = checked,
-                    enter = fadeIn(tween(90)) + scaleIn(
-                        initialScale = 0.45f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                    ),
-                    exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.45f, animationSpec = tween(80))
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = contentDescription, modifier = Modifier.size(15.dp))
-                }
+            AnimatedVisibility(
+                visible = checked,
+                enter = fadeIn(tween(90)) + scaleIn(
+                    initialScale = 0.45f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                ),
+                exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.45f, animationSpec = tween(80))
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
             }
         }
     }
@@ -1445,23 +1477,25 @@ private fun PrototypeTextButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(30.dp).tactileBevel(TactileSurfaceState.Raised, 12.dp),
-        color = when {
-            !enabled -> SurfaceInset
-            accent -> AccentColor
-            else -> SurfaceColor
-        },
+        modifier = modifier
+            .height(34.dp)
+            .liquidGlass(
+                tier = if (accent && enabled) LiquidGlassTier.Pill else LiquidGlassTier.Card,
+                cornerRadius = 14.dp,
+                tintOverride = if (accent && enabled) AccentColor.copy(alpha = 0.92f) else null
+            ),
+        color = Color.Transparent,
         contentColor = when {
             !enabled -> MutedColor
             accent -> Color.White
             else -> FgColor
         },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-            Text(text, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -1498,8 +1532,11 @@ private fun TodayMindMapWorkspaceScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(BgColor).statusBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Transparent)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = LocalBottomDockInset.current + 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         WorkspaceHeader(
             eyebrow = "WORKSPACE VIEW",
@@ -1545,10 +1582,11 @@ private fun TodayMindMapFullscreenDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = BgColor) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LiquidAmbientBackground()
             Column(
                 modifier = Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1581,18 +1619,20 @@ private fun TodayMindMapFullscreenDialog(
 @Composable
 private fun WorkspaceLazyColumn(
     modifier: Modifier = Modifier,
+    includeBottomDockInset: Boolean = true,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
 ) {
-    BoxWithConstraints(modifier.fillMaxSize().background(BgColor)) {
+    val bottomDockInset = if (includeBottomDockInset) LocalBottomDockInset.current else 0.dp
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Transparent)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).align(Alignment.TopCenter),
             contentPadding = PaddingValues(
-                start = if (maxWidth >= 600.dp) 24.dp else 14.dp,
-                end = if (maxWidth >= 600.dp) 24.dp else 14.dp,
+                start = if (maxWidth >= 600.dp) 24.dp else 16.dp,
+                end = if (maxWidth >= 600.dp) 24.dp else 16.dp,
                 top = 12.dp,
-                bottom = 18.dp
+                bottom = 24.dp + bottomDockInset
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
     }
@@ -1605,29 +1645,29 @@ private fun WorkspaceHeader(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 3.dp),
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 eyebrow.uppercase(Locale.getDefault()),
                 color = MutedColor,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
+                fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(title, style = MaterialTheme.typography.displayMedium, color = FgColor)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), content = actions)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = actions)
     }
 }
 
 @Composable
 private fun SectionHeading(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 1.dp),
+        modifier = Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1636,16 +1676,16 @@ private fun SectionHeading(title: String, action: String? = null, onAction: (() 
             color = Fg2Color,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp
+            fontSize = 11.5.sp
         )
         if (action != null) {
             Text(
                 text = action,
                 color = if (onAction == null) MutedColor else AccentColor,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.5.sp,
-                modifier = if (onAction == null) Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
-                else Modifier.clickable(onClick = onAction).padding(horizontal = 7.dp, vertical = 5.dp)
+                fontSize = 11.5.sp,
+                modifier = if (onAction == null) Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                else Modifier.clickable(onClick = onAction).padding(horizontal = 8.dp, vertical = 6.dp)
             )
         }
     }
@@ -2576,7 +2616,13 @@ private fun MarkdownRow(doc: DocumentEntity, onClick: () -> Unit, onLongClick: (
 
 @Composable
 private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.ImageVector>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 16.dp)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         labels.forEachIndexed { index, label ->
             val active = selected == index
             Surface(
@@ -2584,10 +2630,16 @@ private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.com
                 modifier = Modifier
                     .weight(1f)
                     .height(36.dp)
-                    .tactileBevel(if (active) TactileSurfaceState.Raised else TactileSurfaceState.Inset, 11.dp),
-                color = if (active) SurfaceColor else SurfaceInset,
-                contentColor = if (active) AccentColor else MutedColor,
-                shape = RoundedCornerShape(11.dp),
+                    .then(
+                        if (active) {
+                            Modifier.liquidGlass(tier = LiquidGlassTier.Pill, cornerRadius = 13.dp)
+                        } else {
+                            Modifier
+                        }
+                    ),
+                color = Color.Transparent,
+                contentColor = if (active) AccentColor else Fg2Color.copy(alpha = 0.8f),
+                shape = RoundedCornerShape(13.dp),
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
@@ -2596,9 +2648,9 @@ private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.com
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(icons[index], contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(label, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, maxLines = 1)
+                    Icon(icons[index], contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(label, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 11.5.sp, maxLines = 1)
                 }
             }
         }
@@ -2608,20 +2660,23 @@ private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.com
 @Composable
 private fun CoachMessageBubble(isUser: Boolean, content: String) {
     val shape = if (isUser) {
-        RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 4.dp, bottomStart = 14.dp)
+        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
     } else {
-        RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 14.dp, bottomStart = 4.dp)
+        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(if (isUser) 0.82f else 0.88f)
-                .background(if (isUser) AccentColor else SurfaceColor, shape)
-                .then(if (isUser) Modifier else Modifier.neumorphicFlat(14.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .then(
+                    if (isUser) Modifier.background(AccentColor, shape)
+                    else Modifier.liquidGlass(tier = LiquidGlassTier.Card, cornerRadius = 18.dp)
+                )
+                .clip(shape)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            if (isUser) Text(content, color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
-            else MarkdownText(content, textColor = Fg2Color, fontSize = 12.sp)
+            if (isUser) Text(content, color = Color.White, fontSize = 13.sp, lineHeight = 19.sp)
+            else MarkdownText(content, textColor = FgColor, fontSize = 13.sp)
         }
     }
 }
@@ -2705,13 +2760,18 @@ private fun ActionRow(
                     Text("${task.estimatedMinutes}min", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 }
             }
-            if (onEditDomains != null) {
-                PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+            if (onEditDomains != null || onToggleToday != null) {
+                Spacer(Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onEditDomains != null) {
+                        PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                    if (onToggleToday != null) {
+                        TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
+                    }
                 }
-            }
-            if (onToggleToday != null) {
-                TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
             }
         }
     }

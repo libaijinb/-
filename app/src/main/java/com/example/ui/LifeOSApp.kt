@@ -54,7 +54,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebView
 import android.webkit.WebSettings
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.ui.theme.*
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import java.util.*
 
 
@@ -76,99 +79,138 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
     var studyDoc by remember { mutableStateOf<DocumentEntity?>(null) }
     var showAddInsightDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
-        bottomBar = {
-            Surface(
-                color = BgColor,
-                tonalElevation = 0.dp,
+    val ambientBackdrop = rememberLayerBackdrop()
+    val contentBackdrop = rememberLayerBackdrop()
+    val tabs = listOf(
+        Triple(Icons.Default.Today, t("今日", "Today", viewModel), "Today"),
+        Triple(Icons.Default.FolderOpen, t("知识库", "Library", viewModel), "Library"),
+        Triple(Icons.Default.Forum, t("对话", "Coach", viewModel), "Coach"),
+        Triple(Icons.Default.History, t("执行", "Execute", viewModel), "Execute")
+    )
+
+    CompositionLocalProvider(
+        LocalAmbientBackdrop provides ambientBackdrop,
+        LocalContentBackdrop provides contentBackdrop,
+        LocalBottomDockInset provides 84.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LiquidAmbientBackground(
                 modifier = Modifier
-                    .navigationBarsPadding()
+                    .fillMaxSize()
+                    .layerBackdrop(ambientBackdrop)
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .layerBackdrop(contentBackdrop)
             ) {
-                Column {
-                    HorizontalDivider(color = BorderRule)
-                    val tabs = listOf(
-                    Triple(Icons.Default.Today, t("今日", "Today", viewModel), "Today"),
-                    Triple(Icons.Default.FolderOpen, t("知识库", "Library", viewModel), "Library"),
-                    Triple(Icons.Default.Forum, t("对话", "Coach", viewModel), "Coach"),
-                    Triple(Icons.Default.History, t("执行", "Execute", viewModel), "Execute")
-                )
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        if (targetState > initialState) {
+                            (slideInHorizontally(animationSpec = tween(260, easing = EaseInOutCubic)) { it } + fadeIn(animationSpec = tween(260)))
+                                .togetherWith(slideOutHorizontally(animationSpec = tween(260, easing = EaseInOutCubic)) { -it } + fadeOut(animationSpec = tween(220)))
+                        } else {
+                            (slideInHorizontally(animationSpec = tween(260, easing = EaseInOutCubic)) { -it } + fadeIn(animationSpec = tween(260)))
+                                .togetherWith(slideOutHorizontally(animationSpec = tween(260, easing = EaseInOutCubic)) { it } + fadeOut(animationSpec = tween(220)))
+                        }
+                    },
+                    label = "TabTransition"
+                ) { targetTab ->
+                    when (targetTab) {
+                        0 -> TodayWorkspaceScreen(
+                            viewModel = viewModel,
+                            documents = documents,
+                            tasks = tasks,
+                            onDocClick = { doc -> selectedDocForDetail = doc },
+                            onSettingsClick = { showSettingsDialog = true },
+                            onImportClick = { showUploadDialog = true },
+                            onOpenReview = { viewModel.selectTab(3) }
+                        )
+                        1 -> LibraryWorkspaceScreen(
+                            viewModel = viewModel,
+                            onDocClick = { doc -> selectedDocForDetail = doc },
+                            onImportClick = { showUploadDialog = true },
+                            onAddInsightClick = { showAddInsightDialog = true },
+                            onOpenActions = { viewModel.selectTab(3) }
+                        )
+                        2 -> FocusedCoachScreen(viewModel = viewModel)
+                        3 -> ReviewWorkspaceScreen(viewModel = viewModel, tasks = tasks)
+                    }
+                }
+            }
+
+            // iOS 26 风格底部悬浮液态玻璃胶囊导航栏（真实采样下方内容层产生折射与模糊）
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .testTag("bottom_nav_dock")
+                    .liquidGlass(
+                        tier = LiquidGlassTier.FloatingDock,
+                        cornerRadius = 30.dp,
+                        backdrop = contentBackdrop,
+                        enableLiveBackdrop = true
+                    )
+                    .clip(RoundedCornerShape(30.dp))
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(59.dp).padding(horizontal = 4.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { index, (icon, label, description) ->
                         val selected = currentTab == index
+                        val pillScale by animateFloatAsState(
+                            targetValue = if (selected) 1f else 0.96f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "dock-tab-scale"
+                        )
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .background(
-                                    if (selected) AccentSoftColor else Color.Transparent,
-                                    RoundedCornerShape(10.dp)
+                                .graphicsLayer {
+                                    scaleX = pillScale
+                                    scaleY = pillScale
+                                }
+                                .clip(RoundedCornerShape(24.dp))
+                                .then(
+                                    if (selected) {
+                                        Modifier
+                                            .background(AccentSoftColor, RoundedCornerShape(24.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .clickable { viewModel.selectTab(index) }
-                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                                .padding(horizontal = 4.dp, vertical = 5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
                                 icon,
                                 contentDescription = description,
-                                tint = if (selected) AccentColor else MutedColor,
-                                modifier = Modifier.size(17.dp)
+                                tint = if (selected) AccentColor else Fg2Color.copy(alpha = 0.78f),
+                                modifier = Modifier.size(20.dp)
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 label,
-                                color = if (selected) AccentColor else MutedColor,
+                                color = if (selected) AccentColor else Fg2Color.copy(alpha = 0.82f),
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 9.sp,
+                                fontSize = 10.5.sp,
                                 maxLines = 1
                             )
                         }
                     }
-                }
-                }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(BgColor)
-                .padding(innerPadding)
-        ) {
-            AnimatedContent(
-                targetState = currentTab,
-                transitionSpec = {
-                    if (targetState > initialState) {
-                        (slideInHorizontally(animationSpec = tween(300, easing = EaseInOutCubic)) { it } + fadeIn(animationSpec = tween(300)))
-                            .togetherWith(slideOutHorizontally(animationSpec = tween(300, easing = EaseInOutCubic)) { -it } + fadeOut(animationSpec = tween(300)))
-                    } else {
-                        (slideInHorizontally(animationSpec = tween(300, easing = EaseInOutCubic)) { -it } + fadeIn(animationSpec = tween(300)))
-                            .togetherWith(slideOutHorizontally(animationSpec = tween(300, easing = EaseInOutCubic)) { it } + fadeOut(animationSpec = tween(300)))
-                    }
-                },
-                label = "TabTransition"
-            ) { targetTab ->
-                when (targetTab) {
-                    0 -> TodayWorkspaceScreen(
-                        viewModel = viewModel,
-                        documents = documents,
-                        tasks = tasks,
-                        onDocClick = { doc -> selectedDocForDetail = doc },
-                        onSettingsClick = { showSettingsDialog = true },
-                        onImportClick = { showUploadDialog = true },
-                        onOpenReview = { viewModel.selectTab(3) }
-                    )
-                    1 -> LibraryWorkspaceScreen(
-                        viewModel = viewModel,
-                        onDocClick = { doc -> selectedDocForDetail = doc },
-                        onImportClick = { showUploadDialog = true },
-                        onAddInsightClick = { showAddInsightDialog = true },
-                        onOpenActions = { viewModel.selectTab(3) }
-                    )
-                    2 -> FocusedCoachScreen(viewModel = viewModel)
-                    3 -> ReviewWorkspaceScreen(viewModel = viewModel, tasks = tasks)
                 }
             }
         }

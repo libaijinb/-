@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,9 +20,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.glass.LocalGlassPrefs
+import com.example.ui.glass.isLiquidGlassHardwareSupported
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -33,28 +33,10 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 
-/**
- * 底层环境光背景对应的 Backdrop（供前景卡片、悬浮按钮采样的折射底层）。
- */
 val LocalAmbientBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
-
-/**
- * 主内容滚动区对应的 Backdrop（供顶层悬浮 iOS 液态玻璃胶囊导航栏采样真实背景折射）。
- */
 val LocalContentBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
-
-/**
- * 底部悬浮液态玻璃导航栏预留高度（供可滚动列表内容区底部留白，避免最后一项被 Dock 遮挡）。
- */
 val LocalBottomDockInset = staticCompositionLocalOf { 0.dp }
 
-/**
- * 液态玻璃材质分级：
- * - FloatingDock：悬浮胶囊导航栏/控制栏（强折射 + 色散 + 通透边缘高光）
- * - Card：主内容信息卡片（柔和磨砂透底 + 微弱折射，保证文本高对比度）
- * - Pill：水滴交互芯片/按钮（高光镜面边 + 轻折射）
- * - Inset：磨砂凹槽/搜索框/输入区（柔和内收雾感底）
- */
 enum class LiquidGlassTier {
     FloatingDock,
     Card,
@@ -78,23 +60,23 @@ data class LiquidGlassSpec(
 
 fun liquidGlassSpecFor(tier: LiquidGlassTier): LiquidGlassSpec = when (tier) {
     LiquidGlassTier.FloatingDock -> LiquidGlassSpec(
-        tintColor = Color(0x9CECF3FB),
-        fallbackFillTop = Color(0xECFFFFFF),
-        fallbackFillBottom = Color(0xD6EFF5FC),
-        highlightAlpha = 0.92f,
-        blurDp = 22.dp,
-        refractionHeightDp = 12.dp,
-        refractionAmountDp = 22.dp,
+        tintColor = Color(0x78F4F8FF),
+        fallbackFillTop = Color(0xB8FFFFFF),
+        fallbackFillBottom = Color(0x96EEF4FC),
+        highlightAlpha = 0.94f,
+        blurDp = 16.dp,
+        refractionHeightDp = 14.dp,
+        refractionAmountDp = 24.dp,
         shadowAlpha = 0.14f,
-        shadowRadiusDp = 22.dp,
+        shadowRadiusDp = 20.dp,
         useRealRefraction = true
     )
     LiquidGlassTier.Card -> LiquidGlassSpec(
-        tintColor = Color(0xC9FFFFFF),
-        fallbackFillTop = Color(0xEAFFFFFF),
-        fallbackFillBottom = Color(0xCCF4F8FD),
-        highlightAlpha = 0.85f,
-        blurDp = 14.dp,
+        tintColor = Color(0x94FFFFFF),
+        fallbackFillTop = Color(0xBDFFFFFF),
+        fallbackFillBottom = Color(0x90EEF5FD),
+        highlightAlpha = 0.90f,
+        blurDp = 10.dp,
         refractionHeightDp = 6.dp,
         refractionAmountDp = 10.dp,
         shadowAlpha = 0.08f,
@@ -102,38 +84,31 @@ fun liquidGlassSpecFor(tier: LiquidGlassTier): LiquidGlassSpec = when (tier) {
         useRealRefraction = false
     )
     LiquidGlassTier.Pill -> LiquidGlassSpec(
-        tintColor = Color(0xBAFFFFFF),
-        fallbackFillTop = Color(0xEEFFFFFF),
-        fallbackFillBottom = Color(0xD2EEF4FB),
-        highlightAlpha = 0.88f,
-        blurDp = 12.dp,
-        refractionHeightDp = 7.dp,
-        refractionAmountDp = 12.dp,
+        tintColor = Color(0x88FFFFFF),
+        fallbackFillTop = Color(0xC8FFFFFF),
+        fallbackFillBottom = Color(0x9CEEF5FD),
+        highlightAlpha = 0.92f,
+        blurDp = 6.dp,
+        refractionHeightDp = 10.dp,
+        refractionAmountDp = 16.dp,
         shadowAlpha = 0.10f,
         shadowRadiusDp = 12.dp,
-        useRealRefraction = false
+        useRealRefraction = true
     )
     LiquidGlassTier.Inset -> LiquidGlassSpec(
-        tintColor = Color(0x8CDCE6F2),
-        fallbackFillTop = Color(0xB8E5EDF7),
-        fallbackFillBottom = Color(0xCCEAF1F9),
-        highlightAlpha = 0.55f,
-        blurDp = 8.dp,
+        tintColor = Color(0x70DCE7F5),
+        fallbackFillTop = Color(0x9AE1EAF6),
+        fallbackFillBottom = Color(0xB0EBF2FA),
+        highlightAlpha = 0.65f,
+        blurDp = 6.dp,
         refractionHeightDp = 0.dp,
         refractionAmountDp = 0.dp,
-        shadowAlpha = 0.03f,
+        shadowAlpha = 0.02f,
         shadowRadiusDp = 6.dp,
         useRealRefraction = false
     )
 }
 
-/**
- * 统一 iOS 26 液态玻璃水滴修饰符：
- * - 当设备为 Android 13+（API 33+）且传入真实 [Backdrop]（如 FloatingDock 采样内容层）时，
- *   使用 Kyant0 `AndroidLiquidGlass` (`drawBackdrop`) 实现实时光学折射、色散、鲜艳度增强与高光描边；
- * - 列表海量卡片默认走零帧分配的 `drawWithCache` 液态镜面描边与柔雾透底，保证 120Hz 滑动流畅不卡顿；
- * - API < 33 或 Robolectric 单元测试环境下自动平滑降级，零崩溃。
- */
 fun Modifier.liquidGlass(
     tier: LiquidGlassTier = LiquidGlassTier.Card,
     cornerRadius: Dp = 20.dp,
@@ -142,24 +117,23 @@ fun Modifier.liquidGlass(
     enableLiveBackdrop: Boolean = false
 ): Modifier = composed {
     val spec = liquidGlassSpecFor(tier)
-    val inInspection = LocalInspectionMode.current
+    val hwSupported = isLiquidGlassHardwareSupported()
+    val glassPrefs = LocalGlassPrefs.current
     val resolvedBackdrop = backdrop ?: if (tier == LiquidGlassTier.FloatingDock) {
         LocalContentBackdrop.current ?: LocalAmbientBackdrop.current
     } else {
         LocalAmbientBackdrop.current
     }
     val tint = tintOverride ?: spec.tintColor
-    val canUseBackdrop = !inInspection &&
-        !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
+    val canUseBackdrop = hwSupported &&
+        glassPrefs.enhancedRefraction &&
         resolvedBackdrop != null &&
-        (enableLiveBackdrop || spec.useRealRefraction) &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        (enableLiveBackdrop || spec.useRealRefraction)
 
-    if (canUseBackdrop) {
-        val backdropSource = resolvedBackdrop!!
+    if (canUseBackdrop && resolvedBackdrop != null) {
         val shape = RoundedCornerShape(cornerRadius)
         this.drawBackdrop(
-            backdrop = backdropSource,
+            backdrop = resolvedBackdrop,
             shape = { shape },
             effects = {
                 vibrancy()
@@ -215,21 +189,15 @@ private fun Modifier.liquidGlassFallback(
         Brush.verticalGradient(
             listOf(
                 tintOverride,
-                tintOverride.copy(alpha = (tintOverride.alpha * 0.90f).coerceIn(0f, 1f))
+                tintOverride.copy(alpha = (tintOverride.alpha * 0.86f).coerceIn(0f, 1f))
             )
         )
     } else {
-        Brush.verticalGradient(
-            listOf(spec.fallbackFillTop, spec.fallbackFillBottom)
-        )
+        Brush.verticalGradient(listOf(spec.fallbackFillTop, spec.fallbackFillBottom))
     }
     val rimBrush = if (tier == LiquidGlassTier.Inset) {
         Brush.linearGradient(
-            colors = listOf(
-                Color(0x2E64748B),
-                Color(0x1494A3B8),
-                Color(0x99FFFFFF)
-            ),
+            colors = listOf(Color(0x2864748B), Color(0x1494A3B8), Color(0xB3FFFFFF)),
             start = Offset.Zero,
             end = Offset(size.width, size.height)
         )
@@ -237,88 +205,95 @@ private fun Modifier.liquidGlassFallback(
         Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = spec.highlightAlpha),
-                Color.White.copy(alpha = 0.42f),
-                Color(0x2B94A3B8)
+                Color.White.copy(alpha = 0.44f),
+                Color(0x3294A3B8)
             ),
             start = Offset.Zero,
             end = Offset(size.width, size.height)
         )
     }
-    val shadowStrokeWidth = 1.dp.toPx()
+    val strokePx = 1.dp.toPx()
+    val shadowOffsetY = 3.dp.toPx()
 
     onDrawWithContent {
         if (tier != LiquidGlassTier.Inset) {
-            // 极轻量外缘柔影（无 Android Paint shadowLayer 每帧分配）
             drawRoundRect(
-                color = Color(0x0D0F172A),
-                topLeft = Offset(0f, 3.dp.toPx()),
+                color = Color(0x0E0F172A),
+                topLeft = Offset(0f, shadowOffsetY),
                 size = size,
                 cornerRadius = corner
             )
         }
-        drawRoundRect(
-            brush = fillBrush,
-            cornerRadius = corner
-        )
+        drawRoundRect(brush = fillBrush, cornerRadius = corner)
         drawContent()
-        drawRoundRect(
-            brush = rimBrush,
-            cornerRadius = corner,
-            style = Stroke(width = shadowStrokeWidth)
-        )
+        drawRoundRect(brush = rimBrush, cornerRadius = corner, style = Stroke(width = strokePx))
     }
 }
 
 /**
- * 通透液态玻璃环境底层：冷雾蓝白基调 + 柔和翡翠/天青环境光球，
- * 为上层悬浮水滴玻璃提供优雅的光影折射基底，同时保证正文区域清爽高对比。
+ * 明亮通透的 iOS 26 浅色微彩流体光影基底：
+ * 冰川蓝、薄荷翡翠、柔雾紫青与浅暖光晕交织，让上方半透明玻璃产生清晰鲜明的光影折射与水润感。
  */
 @Composable
 fun LiquidAmbientBackground(
     modifier: Modifier = Modifier,
+    showAmbientOrbs: Boolean = LocalGlassPrefs.current.ambientGlow,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
+                Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFFEAF1FA),
-                        Color(0xFFF3F6FB),
-                        Color(0xFFEBF3F5)
-                    )
+                        Color(0xFFE1EEFF),
+                        Color(0xFFF2F7FD),
+                        Color(0xFFE3F5EE)
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(1080f, 2200f)
                 )
             )
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x2E10B981), Color.Transparent),
-                    center = Offset(size.width * 0.14f, size.height * 0.10f),
-                    radius = size.width * 0.62f
-                ),
-                center = Offset(size.width * 0.14f, size.height * 0.10f),
-                radius = size.width * 0.62f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x280A84FF), Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.28f),
+        if (showAmbientOrbs) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x5210B981), Color.Transparent),
+                        center = Offset(size.width * 0.14f, size.height * 0.12f),
+                        radius = size.width * 0.64f
+                    ),
+                    center = Offset(size.width * 0.14f, size.height * 0.12f),
+                    radius = size.width * 0.64f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x4D0A84FF), Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.24f),
+                        radius = size.width * 0.66f
+                    ),
+                    center = Offset(size.width * 0.90f, size.height * 0.24f),
                     radius = size.width * 0.66f
-                ),
-                center = Offset(size.width * 0.88f, size.height * 0.28f),
-                radius = size.width * 0.66f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x2238BDF8), Color.Transparent),
-                    center = Offset(size.width * 0.50f, size.height * 0.86f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x3E7C83FF), Color.Transparent),
+                        center = Offset(size.width * 0.16f, size.height * 0.68f),
+                        radius = size.width * 0.62f
+                    ),
+                    center = Offset(size.width * 0.16f, size.height * 0.68f),
+                    radius = size.width * 0.62f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x4538BDF8), Color.Transparent),
+                        center = Offset(size.width * 0.78f, size.height * 0.88f),
+                        radius = size.width * 0.72f
+                    ),
+                    center = Offset(size.width * 0.78f, size.height * 0.88f),
                     radius = size.width * 0.72f
-                ),
-                center = Offset(size.width * 0.50f, size.height * 0.86f),
-                radius = size.width * 0.72f
-            )
+                )
+            }
         }
         content()
     }

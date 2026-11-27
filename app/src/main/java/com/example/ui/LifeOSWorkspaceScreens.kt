@@ -52,6 +52,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountTree
@@ -146,6 +147,12 @@ import com.example.data.LifeDomainDefaults
 import com.example.data.LifeDomainEntity
 import com.example.data.domainSelection
 import com.example.data.toDomainIdList
+import com.example.ui.components.LocalActiveDomains
+import com.example.ui.components.QuickCaptureMode
+import com.example.ui.components.resolveDomainDisplayName
+import com.example.ui.glass.CapsuleShape
+import com.example.ui.glass.LiquidGlassSurface
+import com.example.ui.glass.LiquidIconOrb
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
 import com.example.ui.theme.BgColor
@@ -155,6 +162,7 @@ import com.example.ui.theme.Fg2Color
 import com.example.ui.theme.FgColor
 import com.example.ui.theme.LiquidAmbientBackground
 import com.example.ui.theme.LiquidGlassTier
+import com.example.ui.theme.LocalAmbientBackdrop
 import com.example.ui.theme.LocalBottomDockInset
 import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SignalBlue
@@ -196,7 +204,8 @@ fun TodayWorkspaceScreen(
     onDocClick: (DocumentEntity) -> Unit,
     onSettingsClick: () -> Unit,
     onImportClick: () -> Unit,
-    onOpenReview: () -> Unit
+    onOpenReview: () -> Unit,
+    onOpenQuickCapture: (QuickCaptureMode) -> Unit = {}
 ) {
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val checkIns by viewModel.habitCheckIns.collectAsStateWithLifecycle()
@@ -265,8 +274,11 @@ fun TodayWorkspaceScreen(
             TodayMindMapWorkspaceScreen(
                 tasks = workspaceTasks,
                 habits = workspaceHabits,
+                checkedHabitIds = checkedHabitIds,
                 insights = workspaceInsights,
                 documents = documents,
+                onToggleTaskId = { id -> tasks.firstOrNull { it.id == id }?.let(viewModel::toggleTask) },
+                onToggleHabitId = { id -> habits.firstOrNull { it.id == id }?.let(viewModel::toggleHabit) },
                 onBack = { showTodayMindMap = false }
             )
         } else Scaffold(
@@ -276,96 +288,97 @@ fun TodayWorkspaceScreen(
                 snackbarHostState,
                 modifier = Modifier.padding(bottom = bottomDockInset)
             )
-        },
-        bottomBar = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomDockInset + 6.dp)
-            ) {
-                QuickCaptureBar(
-                    value = capture,
-                    onValueChange = { capture = it },
-                    onSave = {
-                        if (capture.isNotBlank()) {
-                            viewModel.addFlashNote(capture)
-                            capture = ""
-                        }
-                    },
-                    onImport = onImportClick
-                )
-            }
         }
     ) { padding ->
-        WorkspaceLazyColumn(Modifier.padding(padding), includeBottomDockInset = false) {
+        val doneTodayCount = workspaceTasks.count { it.isCompleted } + workspaceHabits.count { it.id in checkedHabitIds }
+        val totalTodayCount = workspaceTasks.size + workspaceHabits.size
+        WorkspaceLazyColumn(Modifier.padding(padding), includeBottomDockInset = true) {
             item {
-                VaultTopLine(
-                    isExternal = vaultStatus.isExternal,
-                    location = vaultStatus.location,
-                    onConnect = { vaultPicker.launch(null) },
-                    onUsePrivate = viewModel::usePrivateVault
-                )
-            }
-            item {
-                WorkspaceHeader(
-                    eyebrow = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()),
-                    title = "今日工作台",
-                    actions = {
-                        PrototypeIconButton(
+                val ambientBackdrop = LocalAmbientBackdrop.current
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()),
+                                color = MutedColor,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CapsuleShape)
+                                    .background(if (vaultStatus.isExternal) SignalBlue.copy(alpha = 0.14f) else AccentSoftColor)
+                                    .clickable(onClick = onSettingsClick)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    if (vaultStatus.isExternal) "外部 Vault" else "本地沙盒",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (vaultStatus.isExternal) SignalBlue else AccentColor
+                                )
+                            }
+                        }
+                        Text("今日工作台", style = MaterialTheme.typography.displayMedium, color = FgColor)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LiquidIconOrb(
                             onClick = { showTodayMindMap = true },
+                            backdrop = ambientBackdrop,
                             contentDescription = "切换到思维导图",
-                            tint = AccentColor
+                            size = 40.dp,
+                            iconTint = AccentColor
                         ) {
                             Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
-                        PrototypeIconButton(onClick = onImportClick, contentDescription = "导入文档", tint = AccentColor) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        PrototypeIconButton(onClick = onSettingsClick, contentDescription = "设置") {
+                        LiquidIconOrb(
+                            onClick = onSettingsClick,
+                            backdrop = ambientBackdrop,
+                            contentDescription = "设置",
+                            size = 40.dp
+                        ) {
                             Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     }
+                }
+            }
+
+            item {
+                TodayProgressSummaryCard(
+                    doneCount = doneTodayCount,
+                    totalCount = totalTodayCount,
+                    insightCount = workspaceInsights.size,
+                    dailyAdvice = dailyAdvice,
+                    isGenerating = isGeneratingAdvice,
+                    onGenerateAdvice = { viewModel.generateWorkspaceDailyAdvice(force = true) }
                 )
             }
 
-            item { SectionHeading("今日思维导图") }
             item {
                 TodayMindMap(
                     tasks = workspaceTasks,
                     habits = workspaceHabits,
                     insights = workspaceInsights,
-                    documents = documents
+                    documents = documents,
+                    checkedHabitIds = checkedHabitIds,
+                    onToggleTaskId = { id -> tasks.firstOrNull { it.id == id }?.let(viewModel::toggleTask) },
+                    onToggleHabitId = { id -> habits.firstOrNull { it.id == id }?.let(viewModel::toggleHabit) },
+                    onOpenFullscreen = { showTodayMindMap = true }
                 )
             }
 
             item {
-                if (dailyAdvice == null) {
-                    EvidenceNote(
-                        title = if (isGeneratingAdvice) "正在整理今日总结" else "今日总结",
-                        body = if (isGeneratingAdvice) "正在读取今天留下的记录、打卡和当前工作区。" else "还没有今日总结。生成后会根据你今天实际留下的内容，说明你做了什么，也会直接指出缺口。",
-                        color = AccentColor,
-                        action = if (isGeneratingAdvice) null else "生成",
-                        onAction = { viewModel.generateWorkspaceDailyAdvice(force = true) }
-                    )
-                } else {
-                    EvidenceNote(
-                        title = "今日总结",
-                        body = dailyAdvice.orEmpty(),
-                        color = AccentColor,
-                        markdownBody = true,
-                        action = "刷新",
-                        onAction = { viewModel.generateWorkspaceDailyAdvice(force = true) }
-                    )
-                }
+                SectionHeading("行动", "+ 新建") { onOpenQuickCapture(QuickCaptureMode.ACTION) }
             }
-
-            item { SectionHeading("行动", "查看全部", onOpenReview) }
             if (workspaceTasks.isEmpty()) {
                 item {
                     WorkspaceEmptyAction(
                         title = "今日工作区还没有行动",
-                        body = "先在“今日候选”里加入，再推入当前工作区。",
+                        body = "可直接点右上角“+ 新建”，或从“今日候选”推入。",
                         onClick = { showTodayPicker = true }
                     )
                 }
@@ -695,11 +708,50 @@ fun LibraryWorkspaceScreen(
         when (mode) {
             0 -> {
                 if (folder == null && query.isBlank()) {
-                    item { SectionHeading("目录") }
-                    item { FolderRow("收件箱", documents.count { it.isFlashNote }, Icons.Default.Folder) { folder = "收件箱" } }
-                    item { FolderRow("知识笔记", documents.count { !it.isFlashNote }, Icons.Default.MenuBook) { folder = "知识笔记" } }
-                    item { FolderRow("人生地图", filteredInsights.count { it.isConfirmed }, Icons.Default.Hub) { viewModel.selectLibraryMode(1) } }
-                    item { FolderRow("行动系统", 0, Icons.Default.TaskAlt, onOpenActions) }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BentoFolderTile(
+                                    title = "收件箱",
+                                    count = documents.count { it.isFlashNote },
+                                    subtitle = "闪念与灵感",
+                                    icon = Icons.Default.Folder,
+                                    tint = AccentColor,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { folder = "收件箱" }
+                                )
+                                BentoFolderTile(
+                                    title = "知识笔记",
+                                    count = documents.count { !it.isFlashNote },
+                                    subtitle = "Markdown 文档",
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                                    tint = SignalBlue,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { folder = "知识笔记" }
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BentoFolderTile(
+                                    title = "人生地图",
+                                    count = filteredInsights.count { it.isConfirmed },
+                                    subtitle = "已确认认知",
+                                    icon = Icons.Default.Hub,
+                                    tint = WarmHighlight,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { viewModel.selectLibraryMode(1) }
+                                )
+                                BentoFolderTile(
+                                    title = "行动系统",
+                                    count = dailyItems.count { it.itemType == "action" || it.itemType == "task" },
+                                    subtitle = "任务执行页",
+                                    icon = Icons.Default.TaskAlt,
+                                    tint = Color(0xFF7C3AED),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onOpenActions
+                                )
+                            }
+                        }
+                    }
                     item { SectionHeading("最近更新") }
                 } else if (folder != null) {
                     item {
@@ -712,7 +764,7 @@ fun LibraryWorkspaceScreen(
                     }
                 }
                 if (visibleDocs.isEmpty()) {
-                    item { QuietEmptyRow("这里还没有 Markdown", "导入文档或从今日页记录一条内容。") }
+                    item { QuietEmptyRow("这里还没有 Markdown", "点击右下角悬浮水滴 + 号记录或导入文档。") }
                 } else {
                     items(visibleDocs, key = { "doc-${it.id}" }) { doc ->
                         MarkdownRow(
@@ -726,7 +778,7 @@ fun LibraryWorkspaceScreen(
             1 -> {
                 item {
                     Text(
-                        text = "${if (selectedDomain == "All") "全部领域" else selectedDomain} · ${filteredInsights.size} 条",
+                        text = "${if (selectedDomain == "All") "全部领域" else resolveDomainDisplayName(selectedDomain, activeDomains)} · ${filteredInsights.size} 条",
                         color = MutedColor,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -878,7 +930,7 @@ private fun DeleteLibraryContentDialog(
 }
 
 @Composable
-private fun DomainManagerDialog(
+fun DomainManagerDialog(
     domains: List<com.example.data.LifeDomainEntity>,
     onDismiss: () -> Unit,
     onAdd: (String, String) -> Unit,
@@ -1107,7 +1159,11 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
 }
 
 @Composable
-fun ReviewWorkspaceScreen(viewModel: LifeOSViewModel, tasks: List<LearningTaskEntity>) {
+fun ReviewWorkspaceScreen(
+    viewModel: LifeOSViewModel,
+    tasks: List<LearningTaskEntity>,
+    onNewAction: () -> Unit = {}
+) {
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val habitCheckIns by viewModel.habitCheckIns.collectAsStateWithLifecycle()
     val todayCheckIn by viewModel.todayCheckIn.collectAsStateWithLifecycle()
@@ -1117,13 +1173,31 @@ fun ReviewWorkspaceScreen(viewModel: LifeOSViewModel, tasks: List<LearningTaskEn
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     var reflection by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableIntStateOf(0) }
+    var actionFilter by rememberSaveable { mutableIntStateOf(0) } // 0=全部, 1=待办, 2=已完成, 3=逾期
     var domainEditorTarget by remember { mutableStateOf<DomainEditorTarget?>(null) }
     val pending = tasks.filterNot { it.isCompleted }
     val completed = tasks.count { it.isCompleted }
+    val overdue = pending.count { it.dueDate.isNotBlank() && it.dueDate < today }
     val checkedHabits = habitCheckIns.count { it.date == today }
+    val filteredTasks = remember(tasks, actionFilter, today) {
+        val base = when (actionFilter) {
+            1 -> tasks.filterNot { it.isCompleted }
+            2 -> tasks.filter { it.isCompleted }
+            3 -> tasks.filter { !it.isCompleted && it.dueDate.isNotBlank() && it.dueDate < today }
+            else -> tasks
+        }
+        base.sortedWith(compareBy<LearningTaskEntity> { it.isCompleted }.thenBy { it.dueDate })
+    }
 
     WorkspaceLazyColumn {
-        item { WorkspaceHeader("行动、习惯与执行反馈", "执行") }
+        item {
+            WorkspaceHeader("行动、习惯与执行反馈", "执行") {
+                if (mode == 0) {
+                    PrototypeTextButton(text = "+ 新建行动", onClick = onNewAction, accent = true)
+                }
+            }
+        }
+        item { ReviewSummary(completed = completed, habits = checkedHabits, pending = pending.size) }
         item {
             WorkspaceModeSwitcher(
                 labels = listOf("行动", "习惯", "回顾"),
@@ -1134,11 +1208,37 @@ fun ReviewWorkspaceScreen(viewModel: LifeOSViewModel, tasks: List<LearningTaskEn
         }
         when (mode) {
             0 -> {
-                item { SectionHeading("全部行动", "${tasks.size} 项") }
-                if (tasks.isEmpty()) {
-                    item { QuietEmptyRow("还没有行动", "从知识、认知或对话中创建一个可以执行的下一步。") }
+                item {
+                    val filters = listOf(
+                        "全部 ${tasks.size}",
+                        "待办 ${pending.size}",
+                        "已完成 $completed",
+                        "逾期 $overdue"
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filters.size) { idx ->
+                            val selected = actionFilter == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(CapsuleShape)
+                                    .background(if (selected) AccentSoftColor else Color(0x99FFFFFF))
+                                    .clickable { actionFilter = idx }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    filters[idx],
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) AccentColor else Fg2Color
+                                )
+                            }
+                        }
+                    }
+                }
+                if (filteredTasks.isEmpty()) {
+                    item { QuietEmptyRow("当前筛选下没有行动", "点击右上角“+ 新建行动”创建可执行的下一步。") }
                 } else {
-                    items(tasks.sortedWith(compareBy<LearningTaskEntity> { it.isCompleted }.thenBy { it.dueDate }), key = { "all-task-${it.id}" }) { task ->
+                    items(filteredTasks, key = { "all-task-${it.id}" }) { task ->
                         val todayItem = dailyItems.todayItem("action", task.id)
                         ActionRow(
                             task = task,
@@ -1515,102 +1615,175 @@ private fun PrototypePromptChip(text: String, onClick: () -> Unit) {
 private fun TodayMindMapWorkspaceScreen(
     tasks: List<LearningTaskEntity>,
     habits: List<HabitEntity>,
+    checkedHabitIds: Set<Int>,
     insights: List<InsightEntity>,
     documents: List<DocumentEntity>,
+    onToggleTaskId: (Int) -> Unit,
+    onToggleHabitId: (Int) -> Unit,
     onBack: () -> Unit
 ) {
-    var showExpandedMindMap by rememberSaveable { mutableStateOf(false) }
-
-    if (showExpandedMindMap) {
-        TodayMindMapFullscreenDialog(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = LocalBottomDockInset.current)
+    ) {
+        TodayMindMap(
             tasks = tasks,
             habits = habits,
             insights = insights,
             documents = documents,
-            onDismiss = { showExpandedMindMap = false }
+            full = true,
+            checkedHabitIds = checkedHabitIds,
+            onToggleTaskId = onToggleTaskId,
+            onToggleHabitId = onToggleHabitId,
+            onBack = onBack,
+            modifier = Modifier.fillMaxSize()
         )
     }
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = LocalBottomDockInset.current + 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+@Composable
+private fun TodayProgressSummaryCard(
+    doneCount: Int,
+    totalCount: Int,
+    insightCount: Int,
+    dailyAdvice: String?,
+    isGenerating: Boolean,
+    onGenerateAdvice: () -> Unit
+) {
+    var expandedAdvice by rememberSaveable { mutableStateOf(false) }
+    val ratio = if (totalCount == 0) 0f else (doneCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+    LiquidGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        padding = PaddingValues(16.dp),
+        tintColor = Color(0x88FFFFFF),
+        enableLiveRefraction = true
     ) {
-        WorkspaceHeader(
-            eyebrow = "WORKSPACE VIEW",
-            title = "今日思维导图",
-            actions = {
-                PrototypeIconButton(
-                    onClick = { showExpandedMindMap = true },
-                    contentDescription = "放大思维导图",
-                    tint = AccentColor
-                ) {
-                    Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(18.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("今日推进节拍", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = FgColor)
+                    Text(
+                        if (totalCount == 0) "待加入行动或习惯" else "已完成 $doneCount / $totalCount 项 · $insightCount 条认知",
+                        fontSize = 11.5.sp,
+                        color = MutedColor
+                    )
                 }
-                PrototypeIconButton(onClick = onBack, contentDescription = "切换到工作台") {
-                    Icon(Icons.Default.CloseFullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CapsuleShape)
+                        .background(AccentSoftColor)
+                        .clickable(enabled = !isGenerating, onClick = {
+                            onGenerateAdvice()
+                            expandedAdvice = true
+                        })
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        when {
+                            isGenerating -> "梳理中…"
+                            dailyAdvice == null -> "AI 总结"
+                            else -> "刷新总结"
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentColor
+                    )
                 }
             }
-        )
-        Box(
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            TodayMindMapPrototype(
-                tasks = tasks,
-                habits = habits,
-                insights = insights,
-                documents = documents,
-                full = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(CapsuleShape)
+                    .background(Color(0x3D64748B))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(ratio.coerceAtLeast(if (totalCount > 0) 0.04f else 0f))
+                        .height(7.dp)
+                        .clip(CapsuleShape)
+                        .background(AccentColor)
+                )
+            }
+            if (!dailyAdvice.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x70FFFFFF))
+                        .clickable { expandedAdvice = !expandedAdvice }
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        dailyAdvice,
+                        color = Fg2Color,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        maxLines = if (expandedAdvice) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (expandedAdvice) "收起总结" else "展开全文",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AccentColor
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun TodayMindMapFullscreenDialog(
-    tasks: List<LearningTaskEntity>,
-    habits: List<HabitEntity>,
-    insights: List<InsightEntity>,
-    documents: List<DocumentEntity>,
-    onDismiss: () -> Unit
+private fun BentoFolderTile(
+    title: String,
+    count: Int,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    LiquidGlassSurface(
+        modifier = modifier.clickable(onClick = onClick),
+        cornerRadius = 22.dp,
+        padding = PaddingValues(14.dp),
+        tintColor = Color(0x88FFFFFF),
+        enableLiveRefraction = true
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            LiquidAmbientBackground()
-            Column(
-                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("今日思维导图", style = MaterialTheme.typography.titleLarge, color = FgColor)
-                    PrototypeIconButton(onClick = onDismiss, contentDescription = "关闭放大思维导图") {
-                        Icon(Icons.Default.CloseFullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                }
                 Box(
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
-                    contentAlignment = Alignment.TopCenter
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    TodayMindMapPrototype(
-                        tasks = tasks,
-                        habits = habits,
-                        insights = insights,
-                        documents = documents,
-                        full = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
                 }
+                Text(
+                    "$count",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = tint
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = FgColor)
+                Text(subtitle, fontSize = 11.sp, color = MutedColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1826,21 +1999,23 @@ private fun HabitRow(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                MetadataLabel(habit.primaryDomainId.ifBlank { habit.domains.substringBefore(',') }, AccentColor)
+                MetadataLabel(resolveDomainDisplayName(habit.primaryDomainId.ifBlank { habit.domains.substringBefore(',') }, LocalActiveDomains.current), AccentColor)
                 Text(if (habit.frequency == "daily") "每天" else habit.frequency, color = MutedColor, fontSize = 10.sp)
             }
         }
-        if (onEditDomains != null) {
-            PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
-                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onEditDomains != null) {
+                PrototypeIconButton(onClick = onEditDomains, contentDescription = "编辑领域", tint = MutedColor) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
             }
-        }
-        if (onToggleToday != null) {
-            TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
-        }
-        if (onRemove != null) {
-            PrototypeIconButton(onClick = onRemove, contentDescription = "移出工作区", tint = MutedColor) {
-                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
+            if (onToggleToday != null) {
+                TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
+            }
+            if (onRemove != null) {
+                PrototypeIconButton(onClick = onRemove, contentDescription = "移出工作区", tint = MutedColor) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
+                }
             }
         }
       }
@@ -1881,7 +2056,7 @@ private fun CognitionRow(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     MetadataLabel(insight.cognitiveLevel, if (insight.isConfirmed) AccentColor else WarmHighlight)
-                    MetadataLabel(insight.primaryDomainId.ifBlank { insight.domains.substringBefore(',') }, Fg2Color)
+                    MetadataLabel(resolveDomainDisplayName(insight.primaryDomainId.ifBlank { insight.domains.substringBefore(',') }, LocalActiveDomains.current), Fg2Color)
                 }
                 if (source != null) {
                     Text(
@@ -1969,7 +2144,7 @@ private fun ActionWorkspaceCard(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    MetadataLabel(task.primaryDomainId.ifBlank { task.domains.substringBefore(',') }, Fg2Color)
+                    MetadataLabel(resolveDomainDisplayName(task.primaryDomainId.ifBlank { task.domains.substringBefore(',') }, LocalActiveDomains.current), Fg2Color)
                     if (isOverdue) MetadataLabel("逾期", DangerColor)
                     Text("${task.estimatedMinutes}min", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 }
@@ -2598,7 +2773,7 @@ private fun MarkdownRow(doc: DocumentEntity, onClick: () -> Unit, onLongClick: (
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(doc.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MetadataLabel(doc.primaryDomainId.ifBlank { doc.domains.substringBefore(',') }, Fg2Color)
+                    MetadataLabel(resolveDomainDisplayName(doc.primaryDomainId.ifBlank { doc.domains.substringBefore(',') }, LocalActiveDomains.current), Fg2Color)
                     MetadataLabel(if (doc.isFlashNote) "闪念" else "Markdown", if (doc.isFlashNote) AccentColor else Fg2Color)
                 }
                 Text(doc.mdPath ?: "尚未同步 Markdown", color = MutedColor, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2755,7 +2930,7 @@ private fun ActionRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(task.title, fontWeight = FontWeight.SemiBold, color = if (task.isCompleted) MutedColor else FgColor, style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MetadataLabel(task.primaryDomainId.ifBlank { task.domains.substringBefore(',') }, Fg2Color)
+                    MetadataLabel(resolveDomainDisplayName(task.primaryDomainId.ifBlank { task.domains.substringBefore(',') }, LocalActiveDomains.current), Fg2Color)
                     Text(task.dueDate, color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                     Text("${task.estimatedMinutes}min", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 }

@@ -15,6 +15,7 @@ import com.example.util.DocumentParser
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -55,6 +56,16 @@ import android.webkit.WebView
 import android.webkit.WebSettings
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import com.example.ui.components.LocalActiveDomains
+import com.example.ui.components.QuickCaptureMode
+import com.example.ui.components.QuickCaptureSheet
+import com.example.ui.glass.LiquidBottomTab
+import com.example.ui.glass.LiquidBottomTabs
+import com.example.ui.glass.LiquidIconOrb
+import com.example.ui.glass.LocalGlassPrefs
+import com.example.ui.glass.rememberLiquidGlassPrefsController
+import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.*
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -72,12 +83,30 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val documents by viewModel.documents.collectAsStateWithLifecycle()
     val tasks by viewModel.learningTasks.collectAsStateWithLifecycle()
+    val habits by viewModel.habits.collectAsStateWithLifecycle()
+    val insights by viewModel.insights.collectAsStateWithLifecycle()
+    val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
+    val selectedCoachingDoc by viewModel.selectedCoachingDoc.collectAsStateWithLifecycle()
+    val uiLanguage by viewModel.uiLanguage.collectAsStateWithLifecycle()
+    val vaultStatus by viewModel.vaultStatus.collectAsStateWithLifecycle()
+    val apiProviders by viewModel.apiProviders.collectAsStateWithLifecycle()
+    val selectedProviderId by viewModel.selectedProviderId.collectAsStateWithLifecycle()
 
     var showUploadDialog by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showSettingsScreen by remember { mutableStateOf(false) }
+    var showApiSettingsDialog by remember { mutableStateOf(false) }
+    var showDomainManagerDialog by remember { mutableStateOf(false) }
+    var showQuickCapture by remember { mutableStateOf(false) }
+    var quickCaptureMode by remember { mutableStateOf(QuickCaptureMode.FLASH_NOTE) }
     var selectedDocForDetail by remember { mutableStateOf<DocumentEntity?>(null) }
     var studyDoc by remember { mutableStateOf<DocumentEntity?>(null) }
     var showAddInsightDialog by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val glassPrefsController = rememberLiquidGlassPrefsController(context)
+    val vaultPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(viewModel::connectVault)
+    }
 
     val ambientBackdrop = rememberLayerBackdrop()
     val contentBackdrop = rememberLayerBackdrop()
@@ -87,11 +116,14 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
         Triple(Icons.Default.Forum, t("对话", "Coach", viewModel), "Coach"),
         Triple(Icons.Default.History, t("执行", "Execute", viewModel), "Execute")
     )
+    val hideFloatingDock = showSettingsScreen || (currentTab == 2 && selectedCoachingDoc != null)
 
     CompositionLocalProvider(
         LocalAmbientBackdrop provides ambientBackdrop,
         LocalContentBackdrop provides contentBackdrop,
-        LocalBottomDockInset provides 84.dp
+        LocalBottomDockInset provides if (hideFloatingDock) 0.dp else 88.dp,
+        LocalGlassPrefs provides glassPrefsController.state,
+        LocalActiveDomains provides activeDomains
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             LiquidAmbientBackground(
@@ -125,9 +157,13 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                             documents = documents,
                             tasks = tasks,
                             onDocClick = { doc -> selectedDocForDetail = doc },
-                            onSettingsClick = { showSettingsDialog = true },
+                            onSettingsClick = { showSettingsScreen = true },
                             onImportClick = { showUploadDialog = true },
-                            onOpenReview = { viewModel.selectTab(3) }
+                            onOpenReview = { viewModel.selectTab(3) },
+                            onOpenQuickCapture = { mode ->
+                                quickCaptureMode = mode
+                                showQuickCapture = true
+                            }
                         )
                         1 -> LibraryWorkspaceScreen(
                             viewModel = viewModel,
@@ -137,83 +173,173 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                             onOpenActions = { viewModel.selectTab(3) }
                         )
                         2 -> FocusedCoachScreen(viewModel = viewModel)
-                        3 -> ReviewWorkspaceScreen(viewModel = viewModel, tasks = tasks)
+                        3 -> ReviewWorkspaceScreen(
+                            viewModel = viewModel,
+                            tasks = tasks,
+                            onNewAction = {
+                                quickCaptureMode = QuickCaptureMode.ACTION
+                                showQuickCapture = true
+                            }
+                        )
                     }
                 }
             }
 
-            // iOS 26 风格底部悬浮液态玻璃胶囊导航栏（真实采样下方内容层产生折射与模糊）
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .testTag("bottom_nav_dock")
-                    .liquidGlass(
-                        tier = LiquidGlassTier.FloatingDock,
-                        cornerRadius = 30.dp,
-                        backdrop = contentBackdrop,
-                        enableLiveBackdrop = true
-                    )
-                    .clip(RoundedCornerShape(30.dp))
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            // 独立全屏设置中心（使用独立不透明渐变背景层彻底遮挡下方主页并保留玻璃折射）
+            AnimatedVisibility(
+                visible = showSettingsScreen,
+                enter = slideInHorizontally(animationSpec = tween(280, easing = EaseInOutCubic)) { it } + fadeIn(tween(220)),
+                exit = slideOutHorizontally(animationSpec = tween(240, easing = EaseInOutCubic)) { it } + fadeOut(tween(180))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabs.forEachIndexed { index, (icon, label, description) ->
-                        val selected = currentTab == index
-                        val pillScale by animateFloatAsState(
-                            targetValue = if (selected) 1f else 0.96f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                            label = "dock-tab-scale"
+                val activeProvider = remember(apiProviders, selectedProviderId) {
+                    apiProviders.firstOrNull { it.id == selectedProviderId } ?: apiProviders.firstOrNull()
+                }
+                val settingsBackdrop = rememberLayerBackdrop()
+                val blockerInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = blockerInteraction,
+                            indication = null,
+                            onClick = {}
                         )
-                        Column(
+                ) {
+                    // 纯底层不透明流光渐变层（作为兄弟节点供上层设置卡片安全折射，避免自引用递归）
+                    LiquidAmbientBackground(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .layerBackdrop(settingsBackdrop)
+                    )
+                    CompositionLocalProvider(LocalAmbientBackdrop provides settingsBackdrop) {
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .graphicsLayer {
-                                    scaleX = pillScale
-                                    scaleY = pillScale
-                                }
-                                .clip(RoundedCornerShape(24.dp))
-                                .then(
-                                    if (selected) {
-                                        Modifier
-                                            .background(AccentSoftColor, RoundedCornerShape(24.dp))
-                                            .border(1.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable { viewModel.selectTab(index) }
-                                .padding(horizontal = 4.dp, vertical = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                                .fillMaxSize()
+                                .statusBarsPadding()
                         ) {
-                            Icon(
-                                icon,
-                                contentDescription = description,
-                                tint = if (selected) AccentColor else Fg2Color.copy(alpha = 0.78f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                label,
-                                color = if (selected) AccentColor else Fg2Color.copy(alpha = 0.82f),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.5.sp,
-                                maxLines = 1
+                            SettingsScreen(
+                                uiLanguage = uiLanguage,
+                                activeProviderName = activeProvider?.name ?: "默认",
+                                activeModelName = activeProvider?.model ?: "未配置",
+                                vaultExternal = vaultStatus.isExternal,
+                                vaultLocation = vaultStatus.location,
+                                documentCount = documents.size,
+                                actionCount = tasks.size,
+                                habitCount = habits.size,
+                                insightCount = insights.size,
+                                domainCount = activeDomains.size,
+                                glassPrefs = glassPrefsController.state,
+                                onToggleEnhancedRefraction = glassPrefsController::setEnhancedRefraction,
+                                onToggleAmbientGlow = glassPrefsController::setAmbientGlow,
+                                onToggleMindMapRadialDefault = glassPrefsController::setMindMapRadialDefault,
+                                onSelectLanguage = viewModel::setUiLanguage,
+                                onOpenAiSettings = { showApiSettingsDialog = true },
+                                onConnectExternalVault = { vaultPicker.launch(null) },
+                                onUsePrivateVault = viewModel::usePrivateVault,
+                                onReindexVault = viewModel::indexVault,
+                                onOpenDomainManager = { showDomainManagerDialog = true },
+                                onBack = { showSettingsScreen = false }
                             )
                         }
                     }
                 }
             }
+
+            // iOS 26 风格单行底部悬浮布局：左侧可手指拖拽水滴底栏 + 右侧独立圆形液态 `+` 捕捉球
+            AnimatedVisibility(
+                visible = !hideFloatingDock,
+                enter = fadeIn(tween(200)) + slideInVertically { it },
+                exit = fadeOut(tween(150)) + slideOutVertically { it },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidBottomTabs(
+                        selectedTabIndex = { currentTab },
+                        onTabSelected = { index -> viewModel.selectTab(index) },
+                        backdrop = contentBackdrop,
+                        tabsCount = tabs.size,
+                        accentColor = AccentColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("bottom_nav_dock")
+                    ) {
+                        tabs.forEachIndexed { index, (icon, label, description) ->
+                            val selected = currentTab == index
+                            LiquidBottomTab(
+                                onClick = { viewModel.selectTab(index) }
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = description,
+                                    tint = if (selected) AccentColor else Fg2Color.copy(alpha = 0.84f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    label,
+                                    color = if (selected) AccentColor else Fg2Color.copy(alpha = 0.88f),
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    LiquidIconOrb(
+                        onClick = {
+                            quickCaptureMode = when (currentTab) {
+                                3 -> QuickCaptureMode.ACTION
+                                else -> QuickCaptureMode.FLASH_NOTE
+                            }
+                            showQuickCapture = true
+                        },
+                        backdrop = contentBackdrop,
+                        contentDescription = "快速捕捉",
+                        size = 58.dp,
+                        tint = Color(0xCC0A84FF),
+                        iconTint = Color.White,
+                        modifier = Modifier.testTag("quick_capture_fab")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(26.dp))
+                    }
+                }
+            }
         }
+    }
+
+    if (showQuickCapture) {
+        QuickCaptureSheet(
+            initialMode = quickCaptureMode,
+            domains = activeDomains,
+            onDismiss = { showQuickCapture = false },
+            onSaveFlashNote = { text -> viewModel.addFlashNote(text) },
+            onCreateAction = { title, note, domainId, minutes, dueOffsetDays ->
+                viewModel.createQuickAction(title, note, domainId, minutes, dueOffsetDays, addToTodayWorkspace = true)
+            },
+            onCreateHabit = { title, note, domainId ->
+                viewModel.addHabit(title, note, domainId)
+            },
+            onImportDocument = { showUploadDialog = true }
+        )
+    }
+
+    if (showDomainManagerDialog) {
+        DomainManagerDialog(
+            domains = activeDomains,
+            onDismiss = { showDomainManagerDialog = false },
+            onAdd = viewModel::addLifeDomain,
+            onRename = viewModel::renameLifeDomain,
+            onDelete = viewModel::deleteLifeDomainAfterMigration
+        )
     }
 
     // Upload & Extract Dialog
@@ -228,10 +354,10 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
     }
 
     // AI Settings Dialog
-    if (showSettingsDialog) {
+    if (showApiSettingsDialog) {
         ApiSettingsDialog(
             viewModel = viewModel,
-            onDismiss = { showSettingsDialog = false }
+            onDismiss = { showApiSettingsDialog = false }
         )
     }
 

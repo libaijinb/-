@@ -1539,6 +1539,52 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun createQuickAction(
+        title: String,
+        description: String = "",
+        primaryDomainId: String = "personal-growth",
+        estimatedMinutes: Int = 15,
+        dueDateOffsetDays: Int = 0,
+        addToTodayWorkspace: Boolean = true
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        viewModelScope.launch {
+            val available = repository.getLifeDomainsOnce().filter { it.isActive }.ifEmpty { LifeDomainDefaults.domains }
+            val selection = domainSelection(
+                primaryDomainId = primaryDomainId,
+                secondaryDomainIds = "",
+                legacyDomains = "",
+                available = available
+            )
+            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val calendar = Calendar.getInstance()
+            calendar.add(Calendar.DAY_OF_YEAR, dueDateOffsetDays)
+            val dueDateStr = dateFormat.format(calendar.time)
+
+            val task = LearningTaskEntity(
+                title = cleanTitle,
+                description = description.trim(),
+                linkedDocId = -1,
+                isCompleted = false,
+                dueDate = dueDateStr,
+                domains = LifeDomainDefaults.displayNames(selection.primaryId, "", available),
+                estimatedMinutes = estimatedMinutes.coerceIn(5, 240),
+                primaryDomainId = selection.primaryId
+            )
+            val id = repository.insertLearningTask(task).toInt()
+            persistTask(task.copy(id = id), null)
+            if (addToTodayWorkspace) {
+                val current = repository.getDailyWorkspaceItemsOnce(todayDate)
+                val order = current.count { it.isInWorkspace }
+                repository.upsertDailyWorkspaceItem(
+                    DailyWorkspaceItemEntity(todayDate, "action", id, isInWorkspace = true, sortOrder = order)
+                )
+                refreshDailyWorkspaceMarkdown()
+            }
+        }
+    }
+
     fun addHabit(
         title: String,
         description: String = "",

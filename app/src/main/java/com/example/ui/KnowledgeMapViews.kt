@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1046,6 +1047,204 @@ fun TodayMindMap(
                     onToggle = { expandedBranches = expandedBranches.toggle("insight") }
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun TodayMindMapPrototype(
+    tasks: List<LearningTaskEntity>,
+    habits: List<HabitEntity>,
+    insights: List<InsightEntity>,
+    documents: List<DocumentEntity>,
+    full: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    var expandedBranches by rememberSaveable {
+        mutableStateOf(setOf("action", "habit", "insight"))
+    }
+    val sourceNames = remember(documents) { documents.associate { it.id to it.title } }
+    val branches = listOf(
+        TodayMindMapPrototypeBranch(
+            id = "action",
+            label = "行动",
+            color = WarmHighlight,
+            values = tasks.map { task ->
+                DailyMindLeaf(
+                    title = task.title,
+                    meta = listOfNotNull(
+                        task.primaryDomainId.takeIf { it.isNotBlank() },
+                        task.linkedDocId?.let(sourceNames::get)
+                    ).joinToString(" · ")
+                )
+            }
+        ),
+        TodayMindMapPrototypeBranch(
+            id = "habit",
+            label = "习惯",
+            color = SignalBlue,
+            values = habits.map { habit -> DailyMindLeaf(habit.title, habit.primaryDomainId) }
+        ),
+        TodayMindMapPrototypeBranch(
+            id = "insight",
+            label = "认知",
+            color = AccentColor,
+            values = insights.map { insight ->
+                DailyMindLeaf(
+                    title = insight.content,
+                    meta = listOfNotNull(
+                        insight.primaryDomainId.takeIf { it.isNotBlank() },
+                        insight.documentId?.let(sourceNames::get)
+                    ).joinToString(" · ")
+                )
+            }
+        )
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(if (full) 1.9f else 2.0f)
+            .testTag("today_mind_map")
+            .tactileBevel(TactileSurfaceState.Raised, 20.dp),
+        color = SurfaceColor,
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp)) {
+            TodayMindMapPrototypeConnections(
+                modifier = Modifier.fillMaxSize(),
+                branchColors = branches.map { it.color }
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(if (full) 88.dp else 76.dp)
+                    .padding(start = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = "今天",
+                    color = FgColor,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (full) 18.sp else 16.sp
+                )
+                Box(Modifier.width(52.dp).height(2.dp).background(AccentColor))
+                Text(
+                    text = "${tasks.size + habits.size + insights.size} 项",
+                    color = MutedColor,
+                    fontSize = 9.sp
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = if (full) 104.dp else 88.dp, end = 3.dp),
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                branches.forEach { branch ->
+                    TodayMindMapPrototypeBranchRow(
+                        branch = branch,
+                        expanded = branch.id in expandedBranches,
+                        maxItems = if (full) 8 else 1,
+                        full = full,
+                        onToggle = { expandedBranches = expandedBranches.toggle(branch.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class TodayMindMapPrototypeBranch(
+    val id: String,
+    val label: String,
+    val color: Color,
+    val values: List<DailyMindLeaf>
+)
+
+@Composable
+private fun TodayMindMapPrototypeBranchRow(
+    branch: TodayMindMapPrototypeBranch,
+    expanded: Boolean,
+    maxItems: Int,
+    full: Boolean,
+    onToggle: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = branch.values.isNotEmpty(), onClick = onToggle)
+            .padding(horizontal = 7.dp, vertical = if (full) 8.dp else 5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = branch.label,
+                color = branch.color,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = if (full) 13.sp else 11.sp
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = if (expanded) branch.values.firstOrNull()?.title ?: "暂无内容" else "${branch.values.size} 项",
+                color = Fg2Color,
+                fontSize = if (full) 12.sp else 10.sp,
+                maxLines = if (full) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (branch.values.isNotEmpty()) {
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                    contentDescription = if (expanded) "收起${branch.label}分支" else "展开${branch.label}分支",
+                    tint = branch.color,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        if (expanded && branch.values.size > 1) {
+            branch.values.drop(1).take((maxItems - 1).coerceAtLeast(0)).forEach { value ->
+                Text(
+                    text = value.title,
+                    color = Fg2Color,
+                    fontSize = if (full) 11.sp else 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 2.dp)
+                )
+                if (full && value.meta.isNotBlank()) {
+                    Text(
+                        text = value.meta,
+                        color = MutedColor,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(branch.color.copy(alpha = 0.7f)))
+    }
+}
+
+@Composable
+private fun TodayMindMapPrototypeConnections(modifier: Modifier, branchColors: List<Color>) {
+    Canvas(modifier) {
+        val rootX = 45.dp.toPx()
+        val rootY = size.height / 2f
+        val branchX = 96.dp.toPx().coerceAtMost(size.width - 4.dp.toPx())
+        val bend = 30.dp.toPx()
+
+        branchColors.forEachIndexed { index, color ->
+            val branchY = size.height * (index + 1f) / (branchColors.size + 1f)
+            val path = Path().apply {
+                moveTo(rootX, rootY)
+                cubicTo(rootX + bend, rootY, branchX - bend, branchY, branchX, branchY)
+            }
+            drawPath(path, color = color.copy(alpha = 0.58f), style = Stroke(width = 1.5.dp.toPx()))
         }
     }
 }

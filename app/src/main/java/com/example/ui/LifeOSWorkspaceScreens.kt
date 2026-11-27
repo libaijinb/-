@@ -73,6 +73,8 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -122,6 +124,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -289,6 +293,13 @@ fun TodayWorkspaceScreen(
                     eyebrow = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()),
                     title = "今日工作台",
                     actions = {
+                        PrototypeIconButton(
+                            onClick = { showTodayMindMap = true },
+                            contentDescription = "切换到思维导图",
+                            tint = AccentColor
+                        ) {
+                            Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         PrototypeIconButton(onClick = onImportClick, contentDescription = "导入文档", tint = AccentColor) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
@@ -299,7 +310,7 @@ fun TodayWorkspaceScreen(
                 )
             }
 
-            item { SectionHeading("今日思维导图", "切换思维导图") { showTodayMindMap = true } }
+            item { SectionHeading("今日思维导图") }
             item {
                 TodayMindMap(
                     tasks = workspaceTasks,
@@ -1269,7 +1280,10 @@ private fun PrototypeIconButton(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().semantics { this.contentDescription = contentDescription },
+            contentAlignment = Alignment.Center
+        ) {
             content()
         }
     }
@@ -1471,35 +1485,96 @@ private fun TodayMindMapWorkspaceScreen(
     documents: List<DocumentEntity>,
     onBack: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().background(BgColor).statusBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PrototypeIconButton(onClick = onBack, contentDescription = "返回工作台", modifier = Modifier.padding(end = 8.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(17.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text("仅显示今日工作区", color = MutedColor, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
-                Text("今日思维导图", style = MaterialTheme.typography.displayMedium, color = FgColor)
-            }
-        }
-        TodayMindMap(
+    var showExpandedMindMap by rememberSaveable { mutableStateOf(false) }
+
+    if (showExpandedMindMap) {
+        TodayMindMapFullscreenDialog(
             tasks = tasks,
             habits = habits,
             insights = insights,
             documents = documents,
-            full = true,
-            modifier = Modifier.fillMaxWidth().weight(1f)
+            onDismiss = { showExpandedMindMap = false }
         )
-        EvidenceNote(
-            title = "今日结构",
-            body = "这里不会混入知识库的历史内容，只展示当前工作区中的行动、习惯与认知。",
-            color = AccentColor
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(BgColor).statusBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        WorkspaceHeader(
+            eyebrow = "WORKSPACE VIEW",
+            title = "今日思维导图",
+            actions = {
+                PrototypeIconButton(
+                    onClick = { showExpandedMindMap = true },
+                    contentDescription = "放大思维导图",
+                    tint = AccentColor
+                ) {
+                    Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                PrototypeIconButton(onClick = onBack, contentDescription = "切换到工作台") {
+                    Icon(Icons.Default.CloseFullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
         )
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            TodayMindMapPrototype(
+                tasks = tasks,
+                habits = habits,
+                insights = insights,
+                documents = documents,
+                full = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodayMindMapFullscreenDialog(
+    tasks: List<LearningTaskEntity>,
+    habits: List<HabitEntity>,
+    insights: List<InsightEntity>,
+    documents: List<DocumentEntity>,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = BgColor) {
+            Column(
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("今日思维导图", style = MaterialTheme.typography.titleLarge, color = FgColor)
+                    PrototypeIconButton(onClick = onDismiss, contentDescription = "关闭放大思维导图") {
+                        Icon(Icons.Default.CloseFullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    TodayMindMapPrototype(
+                        tasks = tasks,
+                        habits = habits,
+                        insights = insights,
+                        documents = documents,
+                        full = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
     }
 }
 

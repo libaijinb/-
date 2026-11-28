@@ -1402,7 +1402,6 @@ fun ReviewWorkspaceScreen(
                 }
             }
             else -> {
-                item { ReviewSummary(completed = completed, habits = checkedHabits, pending = pending.size) }
                 item { SectionHeading("每日反思") }
                 item {
                     if (todayCheckIn == null) {

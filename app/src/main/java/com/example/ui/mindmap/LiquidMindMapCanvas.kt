@@ -73,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +133,8 @@ fun LiquidMindMapCanvas(
     fitTrigger: Int = 0,
     interactivePanZoom: Boolean = true,
     minFitScale: Float = 0.34f,
+    contentTopInsetDp: Dp = 0.dp,
+    contentBottomInsetDp: Dp = 0.dp,
     canvasTestTag: String = "liquid_mind_map_canvas"
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -180,6 +184,9 @@ fun LiquidMindMapCanvas(
     }
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val topInsetPx = with(density) { contentTopInsetDp.toPx() }
+    val bottomInsetPx = with(density) { contentBottomInsetDp.toPx() }
     val panX = remember { Animatable(0f) }
     val panY = remember { Animatable(0f) }
     val zoom = remember { Animatable(1f) }
@@ -192,11 +199,12 @@ fun LiquidMindMapCanvas(
         if (viewportSize.width <= 0 || viewportSize.height <= 0) return null
         val bounds = layout.contentBounds
         val availW = (viewportSize.width - 44f).coerceAtLeast(1f)
-        val availH = (viewportSize.height - 44f).coerceAtLeast(1f)
+        val availH = (viewportSize.height - topInsetPx - bottomInsetPx - 36f).coerceAtLeast(1f)
         val rawFit = min(availW / bounds.width.coerceAtLeast(1f), availH / bounds.height.coerceAtLeast(1f))
         val targetScale = rawFit.coerceIn(minFitScale, 1.35f)
         val targetPanX = (viewportSize.width - bounds.width * targetScale) / 2f - bounds.left * targetScale
-        val targetPanY = (viewportSize.height - bounds.height * targetScale) / 2f - bounds.top * targetScale
+        val safeCenterY = topInsetPx + (viewportSize.height - topInsetPx - bottomInsetPx) / 2f
+        val targetPanY = safeCenterY - (bounds.top + bounds.height / 2f) * targetScale
         return Triple(targetPanX, targetPanY, targetScale)
     }
 
@@ -731,6 +739,8 @@ fun FullLiquidMindMapScreen(
                 layoutMode = layoutMode,
                 selectedNodeId = selectedNodeId,
                 fitTrigger = fitTrigger,
+                contentTopInsetDp = 86.dp,
+                contentBottomInsetDp = 24.dp,
                 onToggleExpand = { node ->
                     expandedIdList = if (node.id in expandedIds) expandedIdList - node.id else expandedIdList + node.id
                 },

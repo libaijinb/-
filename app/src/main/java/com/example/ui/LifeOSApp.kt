@@ -1126,7 +1126,7 @@ fun DocumentDetailDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x400B1220)),
+                .background(Color(0x660B1220)),
             contentAlignment = Alignment.Center
         ) {
             LiquidGlassSurface(
@@ -1136,7 +1136,7 @@ fun DocumentDetailDialog(
                     .fillMaxHeight(0.86f),
                 cornerRadius = 28.dp,
                 padding = PaddingValues(18.dp),
-                tintColor = Color(0xE0FFFFFF),
+                tintColor = Color(0xF7F6FAFF),
                 enableLiveRefraction = false
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -2871,12 +2871,13 @@ fun ApiSettingsDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(
-                                tier = if (isSelected) LiquidGlassTier.Pill else LiquidGlassTier.Inset,
-                                cornerRadius = 16.dp,
-                                tintOverride = if (isSelected) AccentColor.copy(alpha = 0.12f) else null
-                            )
                             .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSelected) Color(0xFFE7F7F0) else Color(0xFFF3F6FA))
+                            .border(
+                                width = if (isSelected) 1.2.dp else 1.dp,
+                                color = if (isSelected) AccentColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(16.dp)
+                            )
                             .clickable { viewModel.selectProvider(provider.id) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,

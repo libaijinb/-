@@ -456,7 +456,7 @@ fun InsightDetailDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x400B1220))
+                    .background(Color(0x660B1220))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -476,7 +476,7 @@ fun InsightDetailDialog(
                             onClick = {}
                         ),
                     cornerRadius = 28.dp,
-                    tintColor = Color(0xDCFFFFFF),
+                    tintColor = Color(0xF7F6FAFF),
                     enableLiveRefraction = false
                 ) {
                     bodyContent()

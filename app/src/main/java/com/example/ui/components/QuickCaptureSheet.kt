@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +56,7 @@ import com.example.ui.glass.CapsuleShape
 import com.example.ui.glass.LiquidButton
 import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidIconOrb
+import com.example.ui.glass.LiquidSegmentedControl
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
 import com.example.ui.theme.Fg2Color
@@ -100,13 +104,14 @@ fun QuickCaptureSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xEEF5F9FF),
+        containerColor = Color(0xF6F6FAFF),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -143,52 +148,13 @@ fun QuickCaptureSheet(
                 }
             }
 
-            // 模式切换胶囊
-            LiquidGlassSurface(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 18.dp,
-                padding = PaddingValues(4.dp),
-                tintColor = Color(0x88E2EBF6),
-                enableLiveRefraction = false
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    QuickCaptureMode.entries.forEach { entry ->
-                        val active = mode == entry
-                        val tint = when (entry) {
-                            QuickCaptureMode.FLASH_NOTE -> AccentColor
-                            QuickCaptureMode.ACTION -> WarmHighlight
-                            QuickCaptureMode.HABIT -> SignalBlue
-                        }
-                        val icon = when (entry) {
-                            QuickCaptureMode.FLASH_NOTE -> Icons.Default.AutoAwesome
-                            QuickCaptureMode.ACTION -> Icons.Default.AddTask
-                            QuickCaptureMode.HABIT -> Icons.Default.DoneAll
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) Color(0xEBFFFFFF) else Color.Transparent)
-                                .clickable { mode = entry },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(icon, contentDescription = null, tint = if (active) tint else MutedColor, modifier = Modifier.size(15.dp))
-                                Text(
-                                    entry.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) FgColor else Fg2Color
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            // 模式切换胶囊（iOS 弹簧滑块）
+            LiquidSegmentedControl(
+                labels = QuickCaptureMode.entries.map { it.label },
+                icons = listOf(Icons.Default.AutoAwesome, Icons.Default.AddTask, Icons.Default.DoneAll),
+                selectedIndex = QuickCaptureMode.entries.indexOf(mode),
+                onSelected = { idx -> mode = QuickCaptureMode.entries[idx] }
+            )
 
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = AccentColor,

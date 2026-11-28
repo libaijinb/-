@@ -449,9 +449,11 @@ fun LiquidButton(
                         }
                     } else null,
                     onDrawSurface = {
-                        if (tint.isSpecified) {
+                        if (!enabled) {
+                            drawRect(Color(0xD8E2E8F0))
+                        } else if (tint.isSpecified) {
                             drawRect(tint, blendMode = BlendMode.Hue)
-                            drawRect(tint.copy(alpha = if (enabled) 0.72f else 0.35f))
+                            drawRect(tint.copy(alpha = 0.78f))
                         } else if (surfaceColor.isSpecified) {
                             drawRect(surfaceColor)
                         }
@@ -460,7 +462,11 @@ fun LiquidButton(
             } else {
                 Modifier.frostedGlassFallback(
                     cornerRadius = 999.dp,
-                    tintOverride = if (tint.isSpecified) tint.copy(alpha = if (enabled) 0.88f else 0.42f) else null
+                    tintOverride = when {
+                        !enabled -> Color(0xD8E2E8F0)
+                        tint.isSpecified -> tint.copy(alpha = 0.90f)
+                        else -> null
+                    }
                 )
             }
         )
@@ -484,7 +490,11 @@ fun LiquidButton(
         .height(height)
         .padding(horizontal = horizontalPadding)
 
-    val contentTint = if (tint.isSpecified && enabled) Color.White else if (enabled) FgColor else Color(0xFF94A3B8)
+    val contentTint = when {
+        !enabled -> Color(0xFF64748B)
+        tint.isSpecified -> Color.White
+        else -> FgColor
+    }
     Row(
         modifier = modifierChain,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),

@@ -506,7 +506,7 @@ fun LiquidDialogShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x400B1220))
+                .background(Color(0x660B1220))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -532,7 +532,7 @@ fun LiquidDialogShell(
                     ),
                 cornerRadius = 28.dp,
                 padding = PaddingValues(18.dp),
-                tintColor = Color(0xDCFFFFFF),
+                tintColor = Color(0xFEF8FBFF),
                 enableLiveRefraction = false,
                 backdrop = dialogBackdrop
             ) {
@@ -575,7 +575,9 @@ fun LiquidDialogShell(
                         }
                     }
 
-                    content()
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                        content()
+                    }
 
                     if (footer != null) {
                         Row(

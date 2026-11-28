@@ -27,14 +27,19 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.example.ui.components.LocalActiveDomains
+import com.example.ui.components.resolveDomainDisplayName
 import com.example.ui.glass.LiquidButton
 import com.example.ui.glass.LiquidDialogShell
+import com.example.ui.glass.LiquidGlassSurface
+import com.example.ui.glass.LiquidIconOrb
 import com.example.ui.theme.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -64,6 +69,7 @@ class NodeState(
     val id: String,
     val title: String,
     val type: NodeType,
+    val rawKey: String = "",
     val refDoc: DocumentEntity? = null,
     val refInsight: com.example.data.InsightEntity? = null,
     val refTask: LearningTaskEntity? = null,
@@ -108,6 +114,8 @@ fun ConceptMapScreen(
     val insights by viewModel.insights.collectAsStateWithLifecycle()
     val tasks by viewModel.learningTasks.collectAsStateWithLifecycle()
     val habits by viewModel.habits.collectAsStateWithLifecycle()
+    val activeDomains = LocalActiveDomains.current
+    val backdrop = LocalAmbientBackdrop.current
     val textMeasurer = rememberTextMeasurer()
 
     var canvasSize by remember { mutableStateOf(IntSize(0, 0)) }
@@ -126,11 +134,11 @@ fun ConceptMapScreen(
         }
     }
 
-    val nodes = remember(documents, insights, tasks, habits, activeInsightTag, selectedNode) {
+    val nodes = remember(documents, insights, tasks, habits, activeDomains, activeInsightTag, selectedNode) {
         val list = mutableStateListOf<NodeState>()
         val tags = mutableSetOf<String>()
-        val tagRadius = 235f
-        val documentRadius = 430f
+        val tagRadius = 260f
+        val documentRadius = 470f
         
         documents.forEach { doc ->
             doc.domains.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { tags.add(it) }
@@ -141,8 +149,9 @@ fun ConceptMapScreen(
             list.add(
                 NodeState(
                     id = "tag_$tag",
-                    title = tag,
+                    title = resolveDomainDisplayName(tag, activeDomains),
                     type = NodeType.TAG,
+                    rawKey = tag,
                     x = (tagRadius * kotlin.math.cos(angle)).toFloat(),
                     y = (tagRadius * kotlin.math.sin(angle)).toFloat()
                 )
@@ -200,7 +209,7 @@ fun ConceptMapScreen(
                 }
             }
         } else if (selectedNode != null && selectedNode?.type == NodeType.TAG) {
-            val tagTitle = selectedNode!!.title
+            val tagTitle = selectedNode!!.rawKey.ifBlank { selectedNode!!.title }
             val matchingInsights = insights.filter {
                 it.domains.split(",").map { d -> d.trim().lowercase() }.contains(tagTitle.lowercase())
             }
@@ -249,7 +258,7 @@ fun ConceptMapScreen(
             val doc = docNode.refDoc!!
             val docTags = doc.domains.split(",").map { it.trim() }.filter { it.isNotEmpty() }
             docTags.forEach { tagStr ->
-                val tagNode = tagNodes.find { it.title == tagStr }
+                val tagNode = tagNodes.find { it.rawKey.equals(tagStr, ignoreCase = true) || it.title == tagStr }
                 if (tagNode != null) {
                     list.add(EdgeState(node1 = docNode, node2 = tagNode, isManual = false))
                 }
@@ -285,23 +294,23 @@ fun ConceptMapScreen(
 
     fun fitGraphToViewport() {
         if (canvasSize.width == 0 || canvasSize.height == 0 || nodes.isEmpty()) return
-        // Labels sit to the right of their dots, so fitting node centers alone clips them.
+        // 标签位于圆点右侧，按扩展宽度计算边界防止裁切。
         val minX = nodes.minOf { it.x - it.radius - 28f }
         val maxX = nodes.maxOf {
-            it.x + it.radius + if (it.type == NodeType.DOCUMENT) 225f else 175f
+            it.x + it.radius + if (it.type == NodeType.DOCUMENT) 240f else 190f
         }
-        val minY = nodes.minOf { it.y - 58f }
-        val maxY = nodes.maxOf { it.y + 58f }
+        val minY = nodes.minOf { it.y - 62f }
+        val maxY = nodes.maxOf { it.y + 62f }
         val graphWidth = (maxX - minX).coerceAtLeast(1f)
         val graphHeight = (maxY - minY).coerceAtLeast(1f)
         val viewportLeft = 24f
-        val viewportTop = 56f
+        val viewportTop = 64f
         val availableWidth = (canvasSize.width - 48f).coerceAtLeast(1f)
-        val availableHeight = (canvasSize.height - 88f).coerceAtLeast(1f)
+        val availableHeight = (canvasSize.height - 96f).coerceAtLeast(1f)
         scale = minOf(
             availableWidth / graphWidth,
             availableHeight / graphHeight
-        ).coerceIn(0.28f, 1.28f)
+        ).coerceIn(0.28f, 1.24f)
         offset = Offset(
             viewportLeft + (availableWidth - graphWidth * scale) / 2f - minX * scale,
             viewportTop + (availableHeight - graphHeight * scale) / 2f - minY * scale
@@ -333,17 +342,25 @@ fun ConceptMapScreen(
                         val dx = n2.x - n1.x
                         val dy = n2.y - n1.y
                         val dist = hypot(dx, dy)
-                        val minDist = n1.radius + n2.radius + 116f
+                        val minDist = n1.radius + n2.radius + 128f
                         if (dist < minDist) {
                             val d = if (dist < 1f) 1f else dist
-                            val force = (minDist - d) * 0.05f
+                            val force = (minDist - d) * 0.055f
                             val fx = (dx / d) * force
                             val fy = (dy / d) * force
-                            
+
                             n1.vx -= fx
                             n1.vy -= fy
                             n2.vx += fx
                             n2.vy += fy
+                        }
+                        // 对横向延伸的胶囊标签做垂直排斥，避免文字胶囊彼此重叠
+                        val absDx = kotlin.math.abs(dx)
+                        val absDy = kotlin.math.abs(dy)
+                        if (absDx < 228f && absDy < 76f) {
+                            val verticalPush = (76f - absDy) * 0.045f * if (dy >= 0f) 1f else -1f
+                            n1.vy -= verticalPush
+                            n2.vy += verticalPush
                         }
                     }
                 }
@@ -354,7 +371,7 @@ fun ConceptMapScreen(
                     val dx = n2.x - n1.x
                     val dy = n2.y - n1.y
                     val dist = hypot(dx, dy)
-                    val targetDist = if (edge.isManual) 330f else 245f
+                    val targetDist = if (edge.isManual) 340f else 265f
                     if (dist > 1f) {
                         val force = (dist - targetDist) * 0.02f
                         val fx = (dx / dist) * force
@@ -382,9 +399,11 @@ fun ConceptMapScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = 0.28f))
+            .border(1.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(24.dp))
             .clipToBounds()
             .testTag("concept_map_container")
-            .background(BgColor)
     ) {
         Canvas(
             modifier = Modifier
@@ -579,7 +598,7 @@ fun ConceptMapScreen(
 
                     val textStyle = TextStyle(
                         color = com.example.ui.theme.FgColor,
-                        fontSize = if (n.type == NodeType.DOCUMENT) 10.sp else 9.sp,
+                        fontSize = if (n.type == NodeType.DOCUMENT) 10.sp else 9.5.sp,
                         fontWeight = if (n.type == NodeType.DOCUMENT) FontWeight.SemiBold else FontWeight.Medium
                     )
                     val textLayoutResult = textMeasurer.measure(
@@ -587,17 +606,26 @@ fun ConceptMapScreen(
                         style = textStyle,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        constraints = Constraints(maxWidth = if (n.type == NodeType.DOCUMENT) 190 else 138)
+                        constraints = Constraints(maxWidth = if (n.type == NodeType.DOCUMENT) 220 else 176)
                     )
                     val labelTopLeft = Offset(
                         n.x + dotRadius + 7f,
                         n.y - textLayoutResult.size.height / 2f
                     )
+                    val pillTopLeft = labelTopLeft - Offset(7f, 4f)
+                    val pillSize = Size(textLayoutResult.size.width + 14f, textLayoutResult.size.height + 8f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.86f),
-                        topLeft = labelTopLeft - Offset(4f, 2f),
-                        size = Size(textLayoutResult.size.width + 8f, textLayoutResult.size.height + 4f),
-                        cornerRadius = CornerRadius(5f)
+                        color = Color.White.copy(alpha = if (isSelected) 0.96f else 0.90f),
+                        topLeft = pillTopLeft,
+                        size = pillSize,
+                        cornerRadius = CornerRadius(14f)
+                    )
+                    drawRoundRect(
+                        color = if (isSelected) nodeColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.96f),
+                        topLeft = pillTopLeft,
+                        size = pillSize,
+                        cornerRadius = CornerRadius(14f),
+                        style = Stroke(width = if (isSelected) 1.6f else 1.2f)
                     )
                     drawText(
                         textLayoutResult = textLayoutResult,
@@ -633,25 +661,38 @@ fun ConceptMapScreen(
             )
         }
 
-        Text(
-            text = t("拖动画布 · 双指缩放 · 节点可移动", "Drag canvas · Pinch to zoom · Move nodes", viewModel),
-            color = Color.Gray,
-            fontSize = 10.sp,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
-        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.72f))
+                .border(1.dp, Color.White.copy(alpha = 0.92f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = t("拖动画布 · 双指缩放 · 节点可移动", "Drag canvas · Pinch to zoom · Move nodes", viewModel),
+                color = com.example.ui.theme.MutedColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
 
-        IconButton(
+        LiquidIconOrb(
             onClick = ::fitGraphToViewport,
+            backdrop = backdrop,
+            contentDescription = "适配关系图",
+            size = 40.dp,
+            iconTint = com.example.ui.theme.Fg2Color,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(4.dp)
-                .size(48.dp)
+                .padding(10.dp)
                 .testTag("relationship_fit")
         ) {
             Icon(
                 Icons.Default.CenterFocusStrong,
-                contentDescription = "适配关系图",
-                tint = com.example.ui.theme.Fg2Color
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
             )
         }
 
@@ -678,33 +719,43 @@ fun ConceptMapScreen(
                 .testTag("relationship_selection")
         ) {
             selectedNode?.let { tagNode ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MapGlass),
-                    modifier = Modifier.fillMaxWidth().tactileBevel(TactileSurfaceState.Raised, 7.dp).border(1.dp, BorderRule, RoundedCornerShape(7.dp)),
-                    shape = RoundedCornerShape(7.dp)
+                val rawTagKey = tagNode.rawKey.ifBlank { tagNode.title }.lowercase()
+                LiquidGlassSurface(
+                    cornerRadius = 24.dp,
+                    padding = PaddingValues(16.dp),
+                    tintColor = Color(0xF6F7FAFF),
+                    enableLiveRefraction = false,
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Hub, contentDescription = "Tag", tint = AccentColor)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(text = "${t("生活领域标签", "Life Domain Tag", viewModel)}: ${tagNode.title}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor)
                             }
-                            IconButton(onClick = { selectedNode = null }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Close", tint = com.example.ui.theme.MutedColor)
+                            LiquidIconOrb(
+                                onClick = { selectedNode = null },
+                                backdrop = null,
+                                contentDescription = "Close",
+                                size = 30.dp,
+                                iconTint = com.example.ui.theme.MutedColor
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(15.dp))
                             }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = t("已在图谱中展开该领域下的所有认知卡片。点击展开的绿色/橙色卡片节点可阅读卡片详情。", "Expanded all cognitive cards under this domain on the map. Click on any green/orange card node to view details.", viewModel),
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = com.example.ui.theme.MutedColor,
-                            lineHeight = 15.sp
+                            lineHeight = 16.sp
                         )
 
                         val linkedDocs = documents.filter { doc ->
-                            doc.domains.split(",").map { it.trim().lowercase() }.contains(tagNode.title.lowercase())
+                            doc.domains.split(",").map { it.trim().lowercase() }.contains(rawTagKey)
                         }
 
                         if (linkedDocs.isNotEmpty()) {
@@ -721,15 +772,16 @@ fun ConceptMapScreen(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .background(com.example.ui.theme.SurfaceColor, RoundedCornerShape(8.dp))
-                                            .border(0.5.dp, AccentColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                            .clickable { 
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.85f))
+                                            .border(0.8.dp, AccentColor.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                                            .clickable {
                                                 val foundNode = nodes.find { it.id == "doc_${doc.id}" }
                                                 if (foundNode != null) {
                                                     selectedNode = foundNode
                                                 }
                                             }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Doc", tint = AccentColor, modifier = Modifier.size(12.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -754,53 +806,61 @@ fun ConceptMapScreen(
                 .testTag("relationship_selection")
         ) {
             selectedNode?.refDoc?.let { doc ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MapGlass),
-                    modifier = Modifier.fillMaxWidth().tactileBevel(TactileSurfaceState.Raised, 7.dp).border(1.dp, BorderRule, RoundedCornerShape(7.dp)),
-                    shape = RoundedCornerShape(7.dp)
+                LiquidGlassSurface(
+                    cornerRadius = 24.dp,
+                    padding = PaddingValues(16.dp),
+                    tintColor = Color(0xF6F7FAFF),
+                    enableLiveRefraction = false,
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Doc", tint = AccentColor)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(text = doc.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(text = doc.title, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = { selectedNode = null }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Close", tint = com.example.ui.theme.MutedColor)
+                            LiquidIconOrb(
+                                onClick = { selectedNode = null },
+                                backdrop = null,
+                                contentDescription = "Close",
+                                size = 30.dp,
+                                iconTint = com.example.ui.theme.MutedColor
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(15.dp))
                             }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = t("标签 (点击显示卡片): ", "Tags (click to show cards): ", viewModel), fontSize = 12.sp, color = com.example.ui.theme.MutedColor)
+                            Text(text = t("标签: ", "Tags: ", viewModel), fontSize = 12.sp, color = com.example.ui.theme.MutedColor)
                             doc.domains.split(",").forEach { dom ->
                                 val trimmedDom = dom.trim()
                                 if (trimmedDom.isNotEmpty()) {
                                     val isSelected = activeInsightTag?.lowercase() == trimmedDom.lowercase()
+                                    val localizedDom = resolveDomainDisplayName(trimmedDom, activeDomains)
                                     Box(
                                         modifier = Modifier
-                                            .background(
-                                                if (isSelected) AccentColor else com.example.ui.theme.PrimaryColor.copy(alpha = 0.1f),
-                                                RoundedCornerShape(4.dp)
-                                            )
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (isSelected) AccentColor else AccentColor.copy(alpha = 0.12f))
                                             .clickable {
                                                 activeInsightTag = if (isSelected) null else trimmedDom
                                             }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .padding(horizontal = 9.dp, vertical = 4.dp)
                                     ) {
                                         Text(
-                                            trimmedDom,
-                                            color = if (isSelected) Color.White else com.example.ui.theme.PrimaryColor,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
+                                            localizedDom,
+                                            color = if (isSelected) Color.White else AccentColor,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
                             }
                         }
 
-                        HorizontalDivider(color = com.example.ui.theme.BorderRule, modifier = Modifier.padding(vertical = 12.dp))
+                        HorizontalDivider(color = com.example.ui.theme.BorderRule, modifier = Modifier.padding(vertical = 10.dp))
                         Text(text = doc.summary, fontSize = 12.sp, color = com.example.ui.theme.Fg2Color, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
 
                         val connectedEdges = edges.filter { (it.node1.id == selectedNode!!.id || it.node2.id == selectedNode!!.id) && it.isManual }
@@ -811,53 +871,51 @@ fun ConceptMapScreen(
                                     val linkedNode = if (edge.node1.id == selectedNode!!.id) edge.node2 else edge.node1
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.background(com.example.ui.theme.SurfaceColor, RoundedCornerShape(8.dp)).border(0.5.dp, AccentColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp).clickable { selectedNode = linkedNode }
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.86f))
+                                            .border(0.6.dp, AccentColor.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                                            .clickable { selectedNode = linkedNode }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
                                     ) {
                                         Icon(Icons.Default.Link, contentDescription = "Link", tint = AccentColor, modifier = Modifier.size(12.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(text = linkedNode.title, color = com.example.ui.theme.Fg2Color, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 100.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(Icons.Default.LinkOff, contentDescription = "Disconnect", tint = Color.Red.copy(alpha = 0.7f), modifier = Modifier.size(12.dp).clickable { viewModel.removeDocumentConnection(doc.id, linkedNode.refDoc!!.id) })
+                                        Icon(Icons.Default.LinkOff, contentDescription = "Disconnect", tint = DangerColor.copy(alpha = 0.78f), modifier = Modifier.size(12.dp).clickable { viewModel.removeDocumentConnection(doc.id, linkedNode.refDoc!!.id) })
                                     }
                                 }
                             }
                         }
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(
+                            LiquidButton(
                                 onClick = { showAddLinkDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = Color.White),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).height(36.dp),
-                                contentPadding = PaddingValues(0.dp)
+                                backdrop = null,
+                                height = 36.dp,
+                                tint = AccentColor,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.Link, contentDescription = "Add Link", modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(t("建立双链", "Link Doc", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Link, contentDescription = "Add Link", modifier = Modifier.size(13.dp))
+                                Text(t("建立双链", "Link", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                            OutlinedButton(
+                            LiquidButton(
                                 onClick = { viewModel.selectCoachingDoc(doc); viewModel.selectTab(2); selectedNode = null },
-                                border = BorderStroke(1.dp, com.example.ui.theme.PrimaryColor),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = com.example.ui.theme.PrimaryColor),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).height(36.dp),
-                                contentPadding = PaddingValues(0.dp)
+                                backdrop = null,
+                                height = 36.dp,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.School, contentDescription = "Coach", modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(t("开始导师训练", "Train with AI", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.School, contentDescription = "Coach", modifier = Modifier.size(13.dp), tint = SignalBlue)
+                                Text(t("导师训练", "Train", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                            OutlinedButton(
+                            LiquidButton(
                                 onClick = { onDocClick(doc); selectedNode = null },
-                                border = BorderStroke(1.dp, AccentColor),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AccentColor),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).height(36.dp),
-                                contentPadding = PaddingValues(0.dp)
+                                backdrop = null,
+                                height = 36.dp,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.Visibility, contentDescription = "Details", modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(t("详细内容", "Details", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Visibility, contentDescription = "Details", modifier = Modifier.size(13.dp), tint = AccentColor)
+                                Text(t("详情", "Details", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

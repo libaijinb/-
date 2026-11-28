@@ -117,4 +117,30 @@ class MindMapLayoutEngineTest {
         assertTrue(MindMapLayoutEngine.isVisibleInViewport(Rect(100f, 200f, 300f, 260f), viewport))
         assertFalse(MindMapLayoutEngine.isVisibleInViewport(Rect(2000f, 200f, 2200f, 260f), viewport, margin = 32f))
     }
+
+    @Test
+    fun `multi-task dense branch lays out 7 child tasks cleanly without overlaps and supports collapse`() {
+        val denseTasks = (1..7).map { idx ->
+            MindNode(id = "dense-$idx", title = "深度演练任务 $idx", kind = MindNodeKind.TASK, accentColor = Color.Yellow, isCheckable = true)
+        }
+        val denseTree = MindNode(
+            id = "root",
+            title = "今天",
+            kind = MindNodeKind.ROOT,
+            accentColor = Color.Green,
+            children = listOf(
+                MindNode(id = "action", title = "行动", kind = MindNodeKind.CATEGORY, accentColor = Color.Yellow, children = denseTasks)
+            )
+        )
+        val expanded = MindMapLayoutEngine.layout(denseTree, setOf("root", "action"), MindMapLayoutMode.HORIZONTAL_TREE, fixedMeasurer)
+        assertEquals(9, expanded.nodes.size)
+        for (i in expanded.nodes.indices) {
+            for (j in i + 1 until expanded.nodes.size) {
+                assertFalse(expanded.nodes[i].rect.overlaps(expanded.nodes[j].rect))
+            }
+        }
+
+        val collapsed = MindMapLayoutEngine.layout(denseTree, setOf("root"), MindMapLayoutMode.HORIZONTAL_TREE, fixedMeasurer)
+        assertEquals(2, collapsed.nodes.size)
+    }
 }

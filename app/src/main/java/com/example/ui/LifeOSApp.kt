@@ -179,6 +179,10 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                             onNewAction = {
                                 quickCaptureMode = QuickCaptureMode.ACTION
                                 showQuickCapture = true
+                            },
+                            onNewHabit = {
+                                quickCaptureMode = QuickCaptureMode.HABIT
+                                showQuickCapture = true
                             }
                         )
                     }

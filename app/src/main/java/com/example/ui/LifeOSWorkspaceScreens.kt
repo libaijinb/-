@@ -151,8 +151,12 @@ import com.example.ui.components.LocalActiveDomains
 import com.example.ui.components.QuickCaptureMode
 import com.example.ui.components.resolveDomainDisplayName
 import com.example.ui.glass.CapsuleShape
+import com.example.ui.glass.LiquidButton
+import com.example.ui.glass.LiquidCheckBox
 import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidIconOrb
+import com.example.ui.glass.LiquidSegmentedControl
+import com.example.ui.glass.LiquidSelectionChip
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
 import com.example.ui.theme.BgColor
@@ -415,6 +419,7 @@ fun TodayWorkspaceScreen(
                     HabitRow(
                         habit = habit,
                         checked = checked,
+                        streakCount = checkIns.count { it.habitId == habit.id },
                         onToggle = { viewModel.toggleHabit(habit) },
                         onRemove = { viewModel.setInWorkspace("habit", habit.id, false) },
                         onEditDomains = {
@@ -1162,7 +1167,8 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
 fun ReviewWorkspaceScreen(
     viewModel: LifeOSViewModel,
     tasks: List<LearningTaskEntity>,
-    onNewAction: () -> Unit = {}
+    onNewAction: () -> Unit = {},
+    onNewHabit: () -> Unit = {}
 ) {
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val habitCheckIns by viewModel.habitCheckIns.collectAsStateWithLifecycle()
@@ -1192,8 +1198,9 @@ fun ReviewWorkspaceScreen(
     WorkspaceLazyColumn {
         item {
             WorkspaceHeader("行动、习惯与执行反馈", "执行") {
-                if (mode == 0) {
-                    PrototypeTextButton(text = "+ 新建行动", onClick = onNewAction, accent = true)
+                when (mode) {
+                    0 -> PrototypeTextButton(text = "+ 新建行动", onClick = onNewAction, accent = true)
+                    1 -> PrototypeTextButton(text = "+ 新建习惯", onClick = onNewHabit, accent = true)
                 }
             }
         }
@@ -1217,21 +1224,11 @@ fun ReviewWorkspaceScreen(
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filters.size) { idx ->
-                            val selected = actionFilter == idx
-                            Box(
-                                modifier = Modifier
-                                    .clip(CapsuleShape)
-                                    .background(if (selected) AccentSoftColor else Color(0x99FFFFFF))
-                                    .clickable { actionFilter = idx }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    filters[idx],
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) AccentColor else Fg2Color
-                                )
-                            }
+                            LiquidSelectionChip(
+                                label = filters[idx],
+                                selected = actionFilter == idx,
+                                onClick = { actionFilter = idx }
+                            )
                         }
                     }
                 }
@@ -1261,13 +1258,14 @@ fun ReviewWorkspaceScreen(
             1 -> {
                 item { SectionHeading("全部习惯", "${habits.size} 项") }
                 if (habits.isEmpty()) {
-                    item { QuietEmptyRow("暂无习惯", "从今日页添加一个小而稳定的行为。") }
+                    item { QuietEmptyRow("暂无习惯", "点击右上角“+ 新建习惯”添加一个小而稳定的日常行为。") }
                 } else {
                     items(habits, key = { "all-habit-${it.id}" }) { habit ->
                         val todayItem = dailyItems.todayItem("habit", habit.id)
                         HabitRow(
                             habit = habit,
                             checked = habitCheckIns.any { it.habitId == habit.id && it.date == today },
+                            streakCount = habitCheckIns.count { it.habitId == habit.id },
                             onToggle = { viewModel.toggleHabit(habit) },
                             onEditDomains = {
                                 domainEditorTarget = DomainEditorTarget(
@@ -1477,93 +1475,12 @@ private fun PrototypeCheckButton(
     contentDescription: String,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    var initialized by remember { mutableStateOf(false) }
-    var showCompletionPulse by remember { mutableStateOf(false) }
-
-    LaunchedEffect(checked) {
-        if (initialized && checked) {
-            showCompletionPulse = true
-            delay(260)
-            showCompletionPulse = false
-        }
-        initialized = true
-    }
-
-    val containerColor by animateColorAsState(
-        targetValue = if (checked) AccentColor else SurfaceInset,
-        animationSpec = tween(150),
-        label = "check-container"
-    )
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "check-press"
-    )
-    val pulseScale by animateFloatAsState(
-        targetValue = if (showCompletionPulse) 1.55f else 0.72f,
-        animationSpec = tween(240),
-        label = "check-completion-pulse-scale"
-    )
-    val pulseAlpha by animateFloatAsState(
-        targetValue = if (showCompletionPulse) 0.42f else 0f,
-        animationSpec = tween(240),
-        label = "check-completion-pulse-alpha"
-    )
-
-    Box(
+    LiquidCheckBox(
+        checked = checked,
+        onCheckedChange = onClick,
+        contentDescription = contentDescription,
         modifier = modifier
-            .size(32.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier
-                .size(24.dp)
-                .graphicsLayer {
-                    scaleX = pulseScale
-                    scaleY = pulseScale
-                    alpha = pulseAlpha
-                }
-                .background(AccentSoftColor, CircleShape)
-        )
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-                .liquidGlass(
-                    tier = when {
-                        pressed -> LiquidGlassTier.Pill
-                        checked -> LiquidGlassTier.Pill
-                        else -> LiquidGlassTier.Inset
-                    },
-                    cornerRadius = 9.dp,
-                    tintOverride = if (checked) containerColor.copy(alpha = 0.94f) else null
-                )
-                .clip(RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            AnimatedVisibility(
-                visible = checked,
-                enter = fadeIn(tween(90)) + scaleIn(
-                    initialScale = 0.45f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                ),
-                exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.45f, animationSpec = tween(80))
-            ) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -1574,29 +1491,21 @@ private fun PrototypeTextButton(
     enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    LiquidButton(
         onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .height(34.dp)
-            .liquidGlass(
-                tier = if (accent && enabled) LiquidGlassTier.Pill else LiquidGlassTier.Card,
-                cornerRadius = 14.dp,
-                tintOverride = if (accent && enabled) AccentColor.copy(alpha = 0.92f) else null
-            ),
-        color = Color.Transparent,
-        contentColor = when {
-            !enabled -> MutedColor
-            accent -> Color.White
-            else -> FgColor
-        },
-        shape = RoundedCornerShape(14.dp),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+        backdrop = LocalAmbientBackdrop.current,
+        modifier = modifier,
+        height = 36.dp,
+        horizontalPadding = 14.dp,
+        tint = if (accent) AccentColor else Color.Unspecified,
+        enabled = enabled
     ) {
-        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        }
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -1963,6 +1872,7 @@ private fun FocusActionPanel(
 private fun HabitRow(
     habit: HabitEntity,
     checked: Boolean,
+    streakCount: Int = 0,
     onToggle: () -> Unit,
     onRemove: (() -> Unit)? = null,
     onEditDomains: (() -> Unit)? = null,
@@ -2001,6 +1911,9 @@ private fun HabitRow(
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 MetadataLabel(resolveDomainDisplayName(habit.primaryDomainId.ifBlank { habit.domains.substringBefore(',') }, LocalActiveDomains.current), AccentColor)
                 Text(if (habit.frequency == "daily") "每天" else habit.frequency, color = MutedColor, fontSize = 10.sp)
+                if (streakCount > 0) {
+                    MetadataLabel("已打卡 $streakCount 次", SignalBlue)
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2791,45 +2704,12 @@ private fun MarkdownRow(doc: DocumentEntity, onClick: () -> Unit, onLongClick: (
 
 @Composable
 private fun WorkspaceModeSwitcher(labels: List<String>, icons: List<androidx.compose.ui.graphics.vector.ImageVector>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 16.dp)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        labels.forEachIndexed { index, label ->
-            val active = selected == index
-            Surface(
-                onClick = { onSelect(index) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .then(
-                        if (active) {
-                            Modifier.liquidGlass(tier = LiquidGlassTier.Pill, cornerRadius = 13.dp)
-                        } else {
-                            Modifier
-                        }
-                    ),
-                color = Color.Transparent,
-                contentColor = if (active) AccentColor else Fg2Color.copy(alpha = 0.8f),
-                shape = RoundedCornerShape(13.dp),
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(icons[index], contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(label, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, fontSize = 11.5.sp, maxLines = 1)
-                }
-            }
-        }
-    }
+    LiquidSegmentedControl(
+        labels = labels,
+        selectedIndex = selected,
+        onSelected = onSelect,
+        icons = icons
+    )
 }
 
 @Composable

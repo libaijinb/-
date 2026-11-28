@@ -1598,13 +1598,11 @@ private fun PrototypeTextButton(
 
 @Composable
 private fun PrototypePromptChip(text: String, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.height(28.dp),
-        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)
-    ) {
-        Text(text, color = Fg2Color, fontSize = 9.5.sp, maxLines = 1)
-    }
+    LiquidSelectionChip(
+        label = text,
+        selected = false,
+        onClick = onClick
+    )
 }
 
 @Composable

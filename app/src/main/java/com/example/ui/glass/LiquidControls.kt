@@ -322,6 +322,7 @@ fun LiquidTextField(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     label: String? = null,
+    enabled: Boolean = true,
     singleLine: Boolean = true,
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else 6,
@@ -351,6 +352,7 @@ fun LiquidTextField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                enabled = enabled,
                 singleLine = singleLine,
                 minLines = minLines,
                 maxLines = maxLines,

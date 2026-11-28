@@ -60,9 +60,17 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.ui.components.LocalActiveDomains
 import com.example.ui.components.QuickCaptureMode
 import com.example.ui.components.QuickCaptureSheet
+import com.example.ui.components.resolveDomainDisplayName
+import com.example.ui.glass.CapsuleShape
 import com.example.ui.glass.LiquidBottomTab
 import com.example.ui.glass.LiquidBottomTabs
+import com.example.ui.glass.LiquidButton
+import com.example.ui.glass.LiquidCheckBox
+import com.example.ui.glass.LiquidDialogShell
+import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidIconOrb
+import com.example.ui.glass.LiquidSelectionChip
+import com.example.ui.glass.LiquidTextField
 import com.example.ui.glass.LocalGlassPrefs
 import com.example.ui.glass.rememberLiquidGlassPrefsController
 import com.example.ui.settings.SettingsScreen
@@ -405,90 +413,80 @@ fun ManualAddInsightDialog(
     viewModel: LifeOSViewModel,
     onDismiss: () -> Unit
 ) {
+    val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
+    val available = remember(activeDomains) {
+        activeDomains.filter { it.isActive }.ifEmpty { LifeDomainDefaults.domains }
+    }
     var content by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf("Personal Growth") }
+    var selectedDomainId by remember(available) {
+        mutableStateOf(available.firstOrNull { it.id == "personal-growth" }?.id ?: available.first().id)
+    }
     var cognitiveLevel by remember { mutableStateOf("PRINCIPLE") }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceInset),
-            modifier = Modifier.fillMaxWidth().padding(16.dp)
+    LiquidDialogShell(
+        onDismissRequest = onDismiss,
+        title = t("手动创建认知卡片", "Create Insight Card Manually", viewModel),
+        subtitle = t("记录核心原则、模型或洞察并纳入知识图谱", "Capture a core insight or principle", viewModel),
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                Text(t("取消", "Cancel", viewModel), fontSize = 12.5.sp)
+            }
+            LiquidButton(
+                onClick = {
+                    if (content.isNotBlank()) {
+                        viewModel.manualAddInsight(content, selectedDomainId, cognitiveLevel)
+                        onDismiss()
+                    }
+                },
+                backdrop = null,
+                height = 38.dp,
+                horizontalPadding = 18.dp,
+                tint = AccentColor,
+                enabled = content.isNotBlank()
+            ) {
+                Text(t("保存", "Save", viewModel), fontSize = 12.5.sp, color = Color.White)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(t("手动创建认知卡片", "Create Insight Card Manually", viewModel), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor)
-                Spacer(modifier = Modifier.height(16.dp))
+            LiquidTextField(
+                value = content,
+                onValueChange = { content = it },
+                label = t("卡片内容", "Card Content", viewModel),
+                placeholder = t("写下一条值得长期坚持的原则、认知或思维模型…", "Write a clear insight or principle…", viewModel),
+                singleLine = false,
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = { Text(t("卡片内容", "Card Content", viewModel), color = com.example.ui.theme.MutedColor) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentColor,
-                        unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                        focusedTextColor = com.example.ui.theme.FgColor,
-                        unfocusedTextColor = com.example.ui.theme.FgColor,
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(120.dp),
-                    shape = RoundedCornerShape(12.dp)
-
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = domain,
-                    onValueChange = { domain = it },
-                    label = { Text(t("领域 (如 Career, Programming)", "Domain", viewModel), color = com.example.ui.theme.MutedColor) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentColor,
-                        unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                        focusedTextColor = com.example.ui.theme.FgColor,
-                        unfocusedTextColor = com.example.ui.theme.FgColor,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(t("认知层级", "Cognitive Level", viewModel), color = com.example.ui.theme.Fg2Color, fontSize = 14.sp)
-                val levels = listOf("FACT", "INSIGHT", "PRINCIPLE", "MODEL")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    items(levels) { level ->
-                        FilterChip(
-                            selected = cognitiveLevel == level,
-                            onClick = { cognitiveLevel = level },
-                            label = { Text(level) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AccentColor,
-                                selectedLabelColor = com.example.ui.theme.FgColor,
-                                labelColor = com.example.ui.theme.MutedColor
-                            )
-                        )
-                    }
+            Text(t("所属领域", "Life Domain", viewModel), color = com.example.ui.theme.Fg2Color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(available, key = { it.id }) { domain ->
+                    LiquidSelectionChip(
+                        label = resolveDomainDisplayName(domain.id, available),
+                        selected = selectedDomainId == domain.id,
+                        onClick = { selectedDomainId = domain.id },
+                        showCheckWhenSelected = true
+                    )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(t("取消", "Cancel", viewModel), color = com.example.ui.theme.MutedColor)
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Button(
-                        onClick = {
-                            if (content.isNotBlank() && domain.isNotBlank()) {
-                                viewModel.manualAddInsight(content, domain, cognitiveLevel)
-                                onDismiss()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = com.example.ui.theme.SurfaceColor)
-                    ) {
-                        Text(t("保存", "Save", viewModel), fontWeight = FontWeight.Bold)
-                    }
+            Text(t("认知层级", "Cognitive Level", viewModel), color = com.example.ui.theme.Fg2Color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            val levels = listOf("FACT", "INSIGHT", "PRINCIPLE", "MODEL")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(levels) { level ->
+                    LiquidSelectionChip(
+                        label = level,
+                        selected = cognitiveLevel == level,
+                        onClick = { cognitiveLevel = level },
+                        accentColor = SignalBlue
+                    )
                 }
             }
         }
@@ -874,264 +872,169 @@ fun UploadDocumentDialog(
     var sourceMimeType by remember { mutableStateOf<String?>(null) }
     val state by viewModel.uploadState.collectAsStateWithLifecycle()
 
-    Dialog(onDismissRequest = { if (state !is UploadState.Processing) onDismiss() }) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceInset),
+    LiquidDialogShell(
+        onDismissRequest = { if (state !is UploadState.Processing) onDismiss() },
+        title = t("导入并提炼知识", "Import & Distill Knowledge", viewModel),
+        subtitle = t("支持 PDF、Word (.docx) 与 TXT，自动提取四层认知", "Auto-distill PDF, DOCX, TXT into 4-layer insights", viewModel),
+        footer = if (state is UploadState.Processing) null else {
+            {
+                LiquidButton(onClick = onDismiss, backdrop = null, height = 40.dp, horizontalPadding = 16.dp) {
+                    Text(t("取消", "Cancel", viewModel), fontSize = 12.5.sp)
+                }
+                LiquidButton(
+                    onClick = {
+                        viewModel.addDocument(title, content, language = docLanguage, sourceUri = sourceUri, sourceMimeType = sourceMimeType)
+                    },
+                    backdrop = null,
+                    height = 40.dp,
+                    horizontalPadding = 18.dp,
+                    tint = AccentColor,
+                    enabled = content.isNotBlank() || title.isNotBlank(),
+                    modifier = Modifier.testTag("submit_doc_button")
+                ) {
+                    Text(t("开始 AI 提炼", "Start AI Extraction", viewModel), fontSize = 12.5.sp, color = Color.White)
+                }
+            }
+        }
+    ) {
+        val scrollState = rememberScrollState()
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .heightIn(max = 500.dp)
+                .verticalScroll(scrollState),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val scrollState = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .padding(24.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(scrollState),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = t("导入并提炼知识", "Import & Distill Knowledge", viewModel),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = com.example.ui.theme.FgColor,
-                    modifier = Modifier.padding(bottom = 16.dp)
+            if (state is UploadState.Processing) {
+                Spacer(modifier = Modifier.height(12.dp))
+                CircularProgressIndicator(color = AccentColor, modifier = Modifier.size(44.dp))
+                Text(t("AI正在分析、提取四层认知架构...", "AI is analyzing and extracting cognitive architecture...", viewModel), color = com.example.ui.theme.FgColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(t("这通常需要10-20秒时间", "This usually takes 10-20 seconds", viewModel), color = com.example.ui.theme.MutedColor, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+            } else {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scope = rememberCoroutineScope()
+                var isExtracting by remember { mutableStateOf(false) }
+                var extractionError by remember { mutableStateOf("") }
+                var extractionSuccess by remember { mutableStateOf("") }
 
-                )
-                if (state is UploadState.Processing) {
-                    CircularProgressIndicator(color = AccentColor, modifier = Modifier.size(48.dp))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(t("AI正在分析、提取四层认知架构...", "AI is analyzing and extracting cognitive architecture...", viewModel), color = com.example.ui.theme.FgColor, fontSize = 14.sp)
-                    Text(t("这通常需要10-20秒时间", "This usually takes 10-20 seconds", viewModel), color = com.example.ui.theme.MutedColor, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                } else {
-                    // Document File Picker Section
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    val scope = rememberCoroutineScope()
-                    var isExtracting by remember { mutableStateOf(false) }
-                    var extractionError by remember { mutableStateOf("") }
-                    var extractionSuccess by remember { mutableStateOf("") }
-
-                    val filePickerLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.GetContent()
-                    )
-                    { uri: Uri? ->
-                        uri?.let { selectedUri ->
-                            scope.launch {
-                                isExtracting = true
-                                extractionError = ""
-                                extractionSuccess = ""
-                                try {
-                                    val fileName = DocumentParser.getFileName(context, selectedUri)
-                                    title = fileName
-                                    
-                                    val contentResolver = context.contentResolver
-                                    val mimeType = contentResolver.getType(selectedUri) ?: ""
-                                    sourceUri = selectedUri
-                                    sourceMimeType = mimeType
-                                    val uriString = selectedUri.toString().lowercase()
-                                    
-                                    val extractedText = when {
-                                        uriString.endsWith(".pdf") || mimeType.contains("pdf") -> {
-                                            DocumentParser.extractTextFromPdf(context, selectedUri)
-                                        }
-                                        uriString.endsWith(".docx") || mimeType.contains("officedocument.wordprocessingml") -> {
-                                            DocumentParser.extractTextFromDocx(context, selectedUri)
-                                        }
-                                        uriString.endsWith(".txt") || mimeType.contains("text/plain") -> {
+                val filePickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.GetContent()
+                ) { uri: Uri? ->
+                    uri?.let { selectedUri ->
+                        scope.launch {
+                            isExtracting = true
+                            extractionError = ""
+                            extractionSuccess = ""
+                            try {
+                                val fileName = DocumentParser.getFileName(context, selectedUri)
+                                title = fileName
+                                val contentResolver = context.contentResolver
+                                val mimeType = contentResolver.getType(selectedUri) ?: ""
+                                sourceUri = selectedUri
+                                sourceMimeType = mimeType
+                                val uriString = selectedUri.toString().lowercase()
+                                val extractedText = when {
+                                    uriString.endsWith(".pdf") || mimeType.contains("pdf") ->
+                                        DocumentParser.extractTextFromPdf(context, selectedUri)
+                                    uriString.endsWith(".docx") || mimeType.contains("officedocument.wordprocessingml") ->
+                                        DocumentParser.extractTextFromDocx(context, selectedUri)
+                                    uriString.endsWith(".txt") || mimeType.contains("text/plain") ->
+                                        contentResolver.openInputStream(selectedUri)?.use { it.bufferedReader().readText() } ?: ""
+                                    else -> {
+                                        try {
                                             contentResolver.openInputStream(selectedUri)?.use { it.bufferedReader().readText() } ?: ""
-                                        }
-                                        else -> {
-                                            // Try reading as text as fallback, or parsing docx/pdf if named similarly
-                                            try {
-                                                contentResolver.openInputStream(selectedUri)?.use { it.bufferedReader().readText() } ?: ""
-                                            } catch (e: Exception) {
-                                                throw Exception(if (viewModel.uiLanguage.value == "English") "Unsupported format. Please import PDF, Word (.docx) or TXT files." else "不支持的文件格式。请导入 PDF, Word (.docx) 或 TXT 文本文件。")
-                                            }
+                                        } catch (e: Exception) {
+                                            throw Exception(if (viewModel.uiLanguage.value == "English") "Unsupported format. Please import PDF, Word (.docx) or TXT files." else "不支持的文件格式。请导入 PDF, Word (.docx) 或 TXT 文本文件。")
                                         }
                                     }
-                                    
-                                    if (extractedText.isBlank()) {
-                                        throw Exception(if (viewModel.uiLanguage.value == "English") "Could not extract any text from this file." else "未能从该文件中提取到任何文字。")
-                                    }
-                                    
-                                    content = extractedText
-                                    extractionSuccess = if (viewModel.uiLanguage.value == "English") "File [${fileName}] parsed successfully!" else "文件 [${fileName}] 提取成功！已自动填充标题与正文。"
-                                } catch (e: Exception) {
-                                    extractionError = e.localizedMessage ?: "File parse error"
-                                } finally {
-                                    isExtracting = false
                                 }
+                                if (extractedText.isBlank()) {
+                                    throw Exception(if (viewModel.uiLanguage.value == "English") "Could not extract any text from this file." else "未能从该文件中提取到任何文字。")
+                                }
+                                content = extractedText
+                                extractionSuccess = if (viewModel.uiLanguage.value == "English") "File [${fileName}] parsed successfully!" else "文件 [${fileName}] 提取成功！已自动填充标题与正文。"
+                            } catch (e: Exception) {
+                                extractionError = e.localizedMessage ?: "File parse error"
+                            } finally {
+                                isExtracting = false
                             }
                         }
                     }
+                }
 
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceColor),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp)
-                            .clickable(enabled = !isExtracting) {
-                                filePickerLauncher.launch("*/*")
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            if (isExtracting) {
-                                CircularProgressIndicator(
-                                    color = AccentColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = t("正在智能提取文档内容...", "Extracting document content...", viewModel),
-                                    color = com.example.ui.theme.Fg2Color,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.CloudUpload,
-                                    contentDescription = "Upload Document",
-                                    tint = AccentColor,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = t("📥 导入 PDF / Word (.docx) / TXT 文档", "📥 Import PDF / Word (.docx) / TXT Document", viewModel),
-                                    color = com.example.ui.theme.FgColor,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = t("支持自动识别标题并提取全文，可省去手动输入", "Auto-extracts text, saving manual copy-pasting", viewModel),
-                                    color = com.example.ui.theme.MutedColor,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 18.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = !isExtracting) { filePickerLauncher.launch("*/*") }
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isExtracting) {
+                            CircularProgressIndicator(color = AccentColor, modifier = Modifier.size(24.dp))
+                            Text(t("正在智能提取文档内容...", "Extracting document content...", viewModel), color = com.example.ui.theme.Fg2Color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.CloudUpload, contentDescription = "Upload Document", tint = AccentColor, modifier = Modifier.size(26.dp))
+                            Text(t("导入 PDF / Word (.docx) / TXT 文档", "Import PDF / Word (.docx) / TXT Document", viewModel), color = com.example.ui.theme.FgColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(t("点击选取文件，自动识别标题并提取全文", "Auto-extracts text from selected document", viewModel), color = com.example.ui.theme.MutedColor, fontSize = 10.5.sp)
                         }
                     }
+                }
 
-                    // Display status / message from file extraction
-                    if (extractionError.isNotEmpty()) {
-                        Text(
-                            text = extractionError,
-                            color = Color.Red,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(bottom = 10.dp)
-                        )
-                    }
-                    if (extractionSuccess.isNotEmpty()) {
-                        Text(
-                            text = extractionSuccess,
-                            color = Color.Green,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(bottom = 10.dp)
-                        )
-                    }
+                if (extractionError.isNotEmpty()) {
+                    Text(extractionError, color = DangerColor, fontSize = 11.5.sp, modifier = Modifier.align(Alignment.Start))
+                }
+                if (extractionSuccess.isNotEmpty()) {
+                    Text(extractionSuccess, color = AccentColor, fontSize = 11.5.sp, modifier = Modifier.align(Alignment.Start))
+                }
 
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text(t("文档标题 (e.g. 机器学习核心原理)", "Document Title (e.g. Feynman Technique)", viewModel)) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AccentColor,
-                            unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                            focusedLabelColor = AccentColor,
-                            unfocusedLabelColor = com.example.ui.theme.MutedColor,
-                            focusedTextColor = com.example.ui.theme.FgColor,
-                            unfocusedTextColor = com.example.ui.theme.FgColor,
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("add_doc_title")
+                LiquidTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = t("文档标题", "Document Title", viewModel),
+                    placeholder = t("例如：机器学习核心原理", "E.g. Feynman Technique", viewModel),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("add_doc_title")
+                )
 
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                LiquidTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = t("文档内容", "Document Content", viewModel),
+                    placeholder = t("直接粘贴或输入正文…", "Paste or write text…", viewModel),
+                    singleLine = false,
+                    minLines = 5,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth().testTag("add_doc_content")
+                )
 
-                    OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it },
-                        label = { Text(t("文档内容 (直接粘贴或输入正文)", "Document Content (Paste or write text)", viewModel)) },
-                        minLines = 6,
-                        maxLines = 8,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AccentColor,
-                            unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                            focusedLabelColor = AccentColor,
-                            unfocusedLabelColor = com.example.ui.theme.MutedColor,
-                            focusedTextColor = com.example.ui.theme.FgColor,
-                            unfocusedTextColor = com.example.ui.theme.FgColor,
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("add_doc_content")
-
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Document/Note Language Picker Column
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = t("选择文档或笔记提炼语言 (默认不填为中文):", "Distill Document in Language (Defaults to Chinese):", viewModel),
+                        text = t("提炼语言", "Distill Language", viewModel),
                         color = com.example.ui.theme.Fg2Color,
-                        fontSize = 11.sp,
-                        modifier = Modifier.align(Alignment.Start).padding(bottom = 4.dp)
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("中文", "English").forEach { lang ->
-                            val isSelected = docLanguage == lang
-                            FilterChip(
-                                selected = isSelected,
+                            LiquidSelectionChip(
+                                label = lang,
+                                selected = docLanguage == lang,
                                 onClick = { docLanguage = lang },
-                                label = { Text(lang, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AccentColor,
-                                    selectedLabelColor = com.example.ui.theme.SurfaceColor,
-                                    containerColor = SurfaceColor,
-                                    labelColor = com.example.ui.theme.MutedColor
-                                )
+                                showCheckWhenSelected = true
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    if (state is UploadState.Error) {
-                        Text(
-                            text = (state as UploadState.Error).message,
-                            color = Color.Red,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                    } else if (state is UploadState.Success) {
-                        Text(
-                            text = t("提取成功！已录入大脑和每日实操。", "Extraction successful! Registered into Second Brain and reviews.", viewModel),
-                            color = Color.Green,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = com.example.ui.theme.MutedColor)) {
-                            Text(t("取消", "Cancel", viewModel))
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                viewModel.addDocument(title, content, language = docLanguage, sourceUri = sourceUri, sourceMimeType = sourceMimeType)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = com.example.ui.theme.SurfaceColor),
-                            modifier = Modifier.testTag("submit_doc_button")
-                        ) {
-                            Text(t("开始AI提炼", "Start AI Extraction", viewModel), fontWeight = FontWeight.Bold)
-                        }
-                    }
+                if (state is UploadState.Error) {
+                    Text((state as UploadState.Error).message, color = DangerColor, fontSize = 12.sp, modifier = Modifier.align(Alignment.Start))
+                } else if (state is UploadState.Success) {
+                    Text(t("提取成功！已录入大脑和每日实操。", "Extraction successful!", viewModel), color = AccentColor, fontSize = 12.5.sp, modifier = Modifier.align(Alignment.Start))
                 }
             }
         }
@@ -1186,72 +1089,88 @@ fun DocumentDetailDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceInset),
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
+                .fillMaxSize()
+                .background(Color(0x400B1220)),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            LiquidGlassSurface(
                 modifier = Modifier
-                    .padding(20.dp)
-                    .fillMaxSize()
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.86f),
+                cornerRadius = 28.dp,
+                padding = PaddingValues(18.dp),
+                tintColor = Color(0xE0FFFFFF),
+                enableLiveRefraction = false
             ) {
-                // Top Header Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = com.example.ui.theme.FgColor)
-                    }
-                    Text(
-                        text = t("文档精要与卡片", "Document Essentials & Cards", viewModel),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = com.example.ui.theme.Fg2Color
-                    )
-                    IconButton(onClick = {
-                        showDeleteConfirmation = true
-                    }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Red.copy(alpha = 0.8f))
-                    }
-                }
-
-                Divider(color = com.example.ui.theme.FgColor.copy(alpha = 0.06f), modifier = Modifier.padding(vertical = 8.dp))
-
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    item {
-                        Text(text = latestDoc.title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = com.example.ui.theme.FgColor)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidIconOrb(
+                            onClick = onDismiss,
+                            backdrop = null,
+                            contentDescription = "返回",
+                            size = 36.dp,
+                            iconTint = com.example.ui.theme.FgColor
                         ) {
-                            BadgeContainer(text = latestDoc.cognitiveLevel, color = AccentColor)
-                            latestDoc.domains.split(",").forEach { domain ->
-                                if (domain.trim().isNotEmpty()) {
-                                    DomainTag(name = domain.trim())
-                                }
-                            }
-                            IconButton(
-                                onClick = { showDomainEditor = true },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = "编辑主要和次要领域",
-                                    tint = AccentColor
-                                )
-                            }
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Text(
+                            text = t("文档精要与卡片", "Document Essentials & Cards", viewModel),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = com.example.ui.theme.FgColor
+                        )
+                        LiquidIconOrb(
+                            onClick = { showDeleteConfirmation = true },
+                            backdrop = null,
+                            contentDescription = "删除文档",
+                            size = 36.dp,
+                            iconTint = DangerColor
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     }
+
+                    HorizontalDivider(color = BorderRule, modifier = Modifier.padding(vertical = 10.dp))
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        item {
+                            Text(text = latestDoc.title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = com.example.ui.theme.FgColor)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BadgeContainer(text = latestDoc.cognitiveLevel, color = AccentColor)
+                                latestDoc.domains.split(",").forEach { domain ->
+                                    if (domain.trim().isNotEmpty()) {
+                                        DomainTag(name = resolveDomainDisplayName(domain.trim(), activeDomains))
+                                    }
+                                }
+                                LiquidIconOrb(
+                                    onClick = { showDomainEditor = true },
+                                    backdrop = null,
+                                    contentDescription = "编辑主要和次要领域",
+                                    size = 32.dp,
+                                    iconTint = AccentColor
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
 
                     item {
                         Card(
@@ -1416,37 +1335,39 @@ fun DocumentDetailDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                Button(
+                LiquidButton(
                     onClick = onStartCoaching,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = com.example.ui.theme.SurfaceColor),
-                    shape = RoundedCornerShape(12.dp),
+                    backdrop = null,
+                    height = 42.dp,
+                    tint = AccentColor,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.School, contentDescription = "Coach", tint = com.example.ui.theme.SurfaceColor)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(t("开始AI导师对话实操训练", "Start AI Mentor Dialogue Practice", viewModel), fontWeight = FontWeight.ExtraBold)
+                    Icon(Icons.Default.School, contentDescription = "Coach", modifier = Modifier.size(16.dp))
+                    Text(t("开始 AI 导师对话实操", "Start AI Mentor Dialogue Practice", viewModel), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiquidButton(
                         onClick = { onGenerateStudy(effectiveDoc) },
+                        backdrop = null,
+                        height = 38.dp,
                         enabled = effectiveDoc.sourceAttachmentPath != null && studyState !is StudyGenerationState.Running,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.AccountTree, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("生成思维导图助学", fontSize = 12.sp)
+                        Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text("导图助学", fontSize = 12.sp)
                     }
-                    OutlinedButton(
+                    LiquidButton(
                         onClick = { onOpenReview(effectiveDoc) },
+                        backdrop = null,
+                        height = 38.dp,
                         enabled = effectiveDoc.sourceAttachmentPath != null,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.MenuBook, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("打开复习页面", fontSize = 12.sp)
+                        Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text("复习页", fontSize = 12.sp)
                     }
                 }
                 if (effectiveDoc.sourceAttachmentPath == null) {
@@ -1467,6 +1388,7 @@ fun DocumentDetailDialog(
                     is StudyGenerationState.Error -> Text(state.message, color = DangerColor, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                     else -> Unit
                 }
+                }
             }
         }
     }
@@ -1485,35 +1407,40 @@ fun DocumentDetailDialog(
     }
 
     if (showDeleteConfirmation) {
-        AlertDialog(
+        LiquidDialogShell(
             onDismissRequest = { showDeleteConfirmation = false },
-            title = { Text(t("彻底删除笔记？", "Permanently delete note?", viewModel)) },
-            text = {
-                Text(
-                    t(
-                        "将删除本地 Markdown，以及由此笔记提取的认知、行动、习惯、关系、对话和工作区引用。此操作不可恢复。",
-                        "This deletes the local Markdown and all extracted insights, actions, habits, links, chats, and workspace references. This cannot be undone.",
-                        viewModel
-                    ),
-                    color = MutedColor
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmation = false }) {
-                    Text(t("取消", "Cancel", viewModel))
+            title = t("彻底删除笔记？", "Permanently delete note?", viewModel),
+            subtitle = t("此操作不可恢复", "This cannot be undone", viewModel),
+            footer = {
+                LiquidButton(onClick = { showDeleteConfirmation = false }, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                    Text(t("取消", "Cancel", viewModel), fontSize = 12.5.sp)
                 }
-            },
-            confirmButton = {
-                TextButton(
+                LiquidButton(
                     onClick = {
                         viewModel.deleteDocument(doc)
                         showDeleteConfirmation = false
                         onDismiss()
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = DangerColor)
-                ) { Text(t("彻底删除", "Delete permanently", viewModel)) }
+                    backdrop = null,
+                    height = 38.dp,
+                    horizontalPadding = 16.dp,
+                    tint = DangerColor
+                ) {
+                    Text(t("彻底删除", "Delete permanently", viewModel), fontSize = 12.5.sp, color = Color.White)
+                }
             }
-        )
+        ) {
+            Text(
+                t(
+                    "将删除本地 Markdown，以及由此笔记提取的认知、行动、习惯、关系、对话和工作区引用。",
+                    "This deletes the local Markdown and all extracted insights, actions, habits, links, chats, and workspace references.",
+                    viewModel
+                ),
+                color = MutedColor,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        }
     }
 }
 
@@ -2693,15 +2620,11 @@ fun DailyTasksScreen(
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(
+                        LiquidCheckBox(
                             checked = task.isCompleted,
                             onCheckedChange = { viewModel.toggleTask(task) },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = AccentColor,
-                                uncheckedColor = com.example.ui.theme.MutedColor,
-                            ),
+                            contentDescription = task.title,
                             modifier = Modifier.testTag("task_checkbox")
-
                         )
                         Spacer(modifier = Modifier.width(10.dp))
 
@@ -2859,179 +2782,146 @@ fun ApiSettingsDialog(
 ) {
     val providers by viewModel.apiProviders.collectAsStateWithLifecycle()
     val selectedId by viewModel.selectedProviderId.collectAsStateWithLifecycle()
+    val uiLanguage by viewModel.uiLanguage.collectAsStateWithLifecycle()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var providerToEdit by remember { mutableStateOf<com.example.api.ApiProvider?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceInset),
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(20.dp)
-                    .fillMaxSize()
+    LiquidDialogShell(
+        onDismissRequest = onDismiss,
+        title = t("AI 接口与模型配置", "AI Connection & Model Config", viewModel),
+        subtitle = t("支持 OpenAI 通用协议与自定义代理端点", "OpenAI-compatible providers & custom proxies", viewModel),
+        footer = {
+            LiquidButton(
+                onClick = { showAddDialog = true },
+                backdrop = null,
+                height = 40.dp,
+                tint = AccentColor,
+                modifier = Modifier.fillMaxWidth().testTag("add_custom_provider_button")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = AccentColor)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(t("AI 接口与模型配置", "AI Connection & Model Config", viewModel), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor)
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = com.example.ui.theme.MutedColor)
+                Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(16.dp))
+                Text("添加自定义 API 提供商", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = t("应用界面语言", "App UI Language", viewModel),
+                    color = com.example.ui.theme.Fg2Color,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("中文", "English").forEach { lang ->
+                        LiquidSelectionChip(
+                            label = lang,
+                            selected = uiLanguage == lang,
+                            onClick = { viewModel.setUiLanguage(lang) }
+                        )
                     }
                 }
+            }
 
-                Divider(color = com.example.ui.theme.FgColor.copy(alpha = 0.06f), modifier = Modifier.padding(vertical = 10.dp))
+            HorizontalDivider(color = BorderRule)
 
-                // Language Selection Row
-                val uiLanguage by viewModel.uiLanguage.collectAsStateWithLifecycle()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = t("应用界面语言:", "App UI Language:", viewModel),
-                        color = com.example.ui.theme.Fg2Color,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("中文", "English").forEach { lang ->
-                            val isSelected = uiLanguage == lang
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.setUiLanguage(lang) },
-                                label = { Text(lang, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AccentColor,
-                                    selectedLabelColor = com.example.ui.theme.SurfaceColor,
-                                    containerColor = SurfaceColor,
-                                    labelColor = com.example.ui.theme.MutedColor
-                                )
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f, fill = false)
+            ) {
+                items(providers) { provider ->
+                    val isSelected = provider.id == selectedId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(
+                                tier = if (isSelected) LiquidGlassTier.Pill else LiquidGlassTier.Inset,
+                                cornerRadius = 16.dp,
+                                tintOverride = if (isSelected) AccentColor.copy(alpha = 0.12f) else null
+                            )
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { viewModel.selectProvider(provider.id) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) AccentColor else Color(0xCCFFFFFF))
+                                .border(
+                                    width = if (isSelected) 0.dp else 1.6.dp,
+                                    color = if (isSelected) AccentColor else Color(0xFF7B8CA3),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Box(Modifier.size(8.dp).background(Color.White, CircleShape))
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = provider.name,
+                                fontWeight = FontWeight.Bold,
+                                color = com.example.ui.theme.FgColor,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "模型: ${provider.model}",
+                                color = com.example.ui.theme.Fg2Color,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = provider.baseUrl,
+                                color = com.example.ui.theme.MutedColor,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                }
 
-                Divider(color = com.example.ui.theme.FgColor.copy(alpha = 0.06f), modifier = Modifier.padding(vertical = 8.dp))
-
-                Text(
-                    text = t("选择当前使用的 AI 服务商，支持 OpenAI 通用格式 (可在下方添加自定义提供商，输入 Base URL、API 密钥 and 模型名称，例如 DeepSeek、自定义模型代理等)：", "Select the current AI provider (supports OpenAI generic formats. You can add custom providers below with Base URL, API Key, and Model name, such as DeepSeek, custom model proxies, etc.):", viewModel),
-                    color = com.example.ui.theme.MutedColor,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    modifier = Modifier.padding(bottom = 12.dp)
-
-                )
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(providers) { provider ->
-                        val isSelected = provider.id == selectedId
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) AccentColor.copy(alpha = 0.12f) else SurfaceColor,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.selectProvider(provider.id) }
-                                .border(
-                                    1.dp,
-                                    if (isSelected) AccentColor else com.example.ui.theme.FgColor.copy(alpha = 0.04f),
-                                    RoundedCornerShape(14.dp)
-                                )
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LiquidIconOrb(
+                                onClick = { providerToEdit = provider },
+                                backdrop = null,
+                                contentDescription = "编辑",
+                                size = 32.dp,
+                                iconTint = AccentColor
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                            if (!provider.isNativeGemini) {
+                                LiquidIconOrb(
+                                    onClick = { viewModel.deleteProvider(provider.id) },
+                                    backdrop = null,
+                                    contentDescription = "删除",
+                                    size = 32.dp,
+                                    iconTint = DangerColor
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        RadioButton(
-                                            selected = isSelected,
-                                            onClick = { viewModel.selectProvider(provider.id) },
-                                            colors = RadioButtonDefaults.colors(selectedColor = AccentColor)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = provider.name,
-                                            fontWeight = FontWeight.Bold,
-                                            color = com.example.ui.theme.FgColor,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { providerToEdit = provider },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = AccentColor, modifier = Modifier.size(16.dp))
-                                        }
-                                        if (!provider.isNativeGemini) {
-                                            IconButton(
-                                                onClick = { viewModel.deleteProvider(provider.id) },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Red.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                    }
+                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
                                 }
-
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "模型: ${provider.model}",
-                                    color = com.example.ui.theme.MutedColor,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(start = 38.dp)
-                                )
-                                Text(
-                                    text = "接口: ${provider.baseUrl}",
-                                    color = com.example.ui.theme.MutedColor.copy(alpha = 0.8f),
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 38.dp, top = 2.dp)
-                                )
                             }
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = { showAddDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentColor),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("add_custom_provider_button")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add")
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("添加自定义 API 提供商", fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 
-    // Add Provider Dialog
     if (showAddDialog) {
         AddOrEditProviderDialog(
             viewModel = viewModel,
@@ -3044,7 +2934,6 @@ fun ApiSettingsDialog(
         )
     }
 
-    // Edit Provider Dialog
     providerToEdit?.let { provider ->
         AddOrEditProviderDialog(
             viewModel = viewModel,
@@ -3076,7 +2965,6 @@ fun AddOrEditProviderDialog(
     var baseUrl by remember { mutableStateOf(provider?.baseUrl ?: "") }
     var apiKey by remember { mutableStateOf(provider?.apiKey ?: "") }
     var model by remember { mutableStateOf(provider?.model ?: "") }
-
     var errorText by remember { mutableStateOf("") }
 
     val scope = rememberCoroutineScope()
@@ -3086,9 +2974,7 @@ fun AddOrEditProviderDialog(
     var modelFetchStatus by remember { mutableStateOf("") }
 
     fun loadModels(url: String, key: String) {
-        if (!url.startsWith("http")) {
-            return
-        }
+        if (!url.startsWith("http")) return
         scope.launch {
             isFetchingModels = true
             modelFetchStatus = "正在自动加载模型列表..."
@@ -3110,7 +2996,6 @@ fun AddOrEditProviderDialog(
         }
     }
 
-    // Auto-load models on valid URL change (e.g. length > 12) or when API key changes
     LaunchedEffect(baseUrl, apiKey) {
         if (provider?.isNativeGemini == true) {
             fetchedModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-1.5-flash", "gemini-1.5-pro")
@@ -3121,175 +3006,122 @@ fun AddOrEditProviderDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceInset),
+    LiquidDialogShell(
+        onDismissRequest = onDismiss,
+        title = if (provider == null) "添加 API 提供商" else "编辑 API 提供商",
+        subtitle = "配置端点地址、密钥与目标模型名称",
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                Text("取消", fontSize = 12.5.sp)
+            }
+            LiquidButton(
+                onClick = {
+                    if (name.isBlank() || baseUrl.isBlank() || model.isBlank()) {
+                        errorText = "请填写完整配置字段！"
+                    } else {
+                        onSave(name, baseUrl, apiKey, model)
+                    }
+                },
+                backdrop = null,
+                height = 38.dp,
+                horizontalPadding = 18.dp,
+                tint = AccentColor
+            ) {
+                Text("保存", fontSize = 12.5.sp, color = Color.White)
+            }
+        }
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp)
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(20.dp)
-                    .fillMaxWidth()
-            ) {
-                Text(
-                    text = if (provider == null) "添加 API 提供商" else "编辑 API 提供商",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = com.example.ui.theme.FgColor,
-                    modifier = Modifier.padding(bottom = 12.dp)
-
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("服务商名称 (e.g. DeepSeek / Llama)") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentColor,
-                        unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                        focusedLabelColor = AccentColor,
-                        unfocusedLabelColor = com.example.ui.theme.MutedColor,
-                        focusedTextColor = com.example.ui.theme.FgColor,
-                        unfocusedTextColor = com.example.ui.theme.FgColor,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("provider_name_input")
-
-                )
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text("API 基础 URL (Base URL)") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentColor,
-                        unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                        focusedLabelColor = AccentColor,
-                        unfocusedLabelColor = com.example.ui.theme.MutedColor,
-                        focusedTextColor = com.example.ui.theme.FgColor,
-                        unfocusedTextColor = com.example.ui.theme.FgColor,
-                    ),
-                    enabled = provider?.isNativeGemini != true,
-                    placeholder = { Text("https://api.deepseek.com/v1/") },
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("provider_url_input")
-
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text("API 密钥 (API Key)") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentColor,
-                        unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                        focusedLabelColor = AccentColor,
-                        unfocusedLabelColor = com.example.ui.theme.MutedColor,
-                        focusedTextColor = com.example.ui.theme.FgColor,
-                        unfocusedTextColor = com.example.ui.theme.FgColor,
-                    ),
-                    placeholder = { Text("sk-...") },
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("provider_key_input")
-
-                )
-                Box(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                    OutlinedTextField(
-                        value = model,
-                        onValueChange = { 
-                            model = it
-                            modelDropdownExpanded = false
-                        },
-                        label = { Text("模型名称 (Model Name)") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AccentColor,
-                            unfocusedBorderColor = com.example.ui.theme.MutedColor,
-                            focusedLabelColor = AccentColor,
-                            unfocusedLabelColor = com.example.ui.theme.MutedColor,
-                            focusedTextColor = com.example.ui.theme.FgColor,
-                            unfocusedTextColor = com.example.ui.theme.FgColor,
-                        ),
-                        placeholder = { Text("deepseek-chat") },
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isFetchingModels) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        color = AccentColor,
-                                        strokeWidth = 2.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
-                                IconButton(onClick = { 
-                                    if (fetchedModels.isNotEmpty()) {
-                                        modelDropdownExpanded = !modelDropdownExpanded
-                                    } else {
-                                        loadModels(baseUrl, apiKey)
-                                    }
-                                }) {
-                                    Icon(
-                                        imageVector = if (modelDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                                        contentDescription = "选择模型",
-                                        tint = AccentColor
-                                    )
-                                }
+            LiquidTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = "服务商名称 (如 DeepSeek / OpenAI)",
+                placeholder = "DeepSeek Chat",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("provider_name_input")
+            )
+            LiquidTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                label = "API 基础 URL (Base URL)",
+                placeholder = "https://api.deepseek.com/v1/",
+                enabled = provider?.isNativeGemini != true,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("provider_url_input")
+            )
+            LiquidTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it },
+                label = "API 密钥 (API Key)",
+                placeholder = "sk-...",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("provider_key_input")
+            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                LiquidTextField(
+                    value = model,
+                    onValueChange = {
+                        model = it
+                        modelDropdownExpanded = false
+                    },
+                    label = "模型名称 (Model Name)",
+                    placeholder = "deepseek-chat",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("provider_model_input"),
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isFetchingModels) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AccentColor, strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("provider_model_input")
-
-                    )
-                    DropdownMenu(
-                        expanded = modelDropdownExpanded,
-                        onDismissRequest = { modelDropdownExpanded = false },
-                        modifier = Modifier
-                            .fillMaxWidth(0.9f)
-                            .background(SurfaceInset)
-                    ) {
-                        fetchedModels.forEach { modelId ->
-                            DropdownMenuItem(
-                                text = { Text(modelId, color = com.example.ui.theme.FgColor, fontSize = 13.sp) },
+                            IconButton(
                                 onClick = {
-                                    model = modelId
-                                    modelDropdownExpanded = false
-                                }
-                            )
+                                    if (fetchedModels.isNotEmpty()) modelDropdownExpanded = !modelDropdownExpanded
+                                    else loadModels(baseUrl, apiKey)
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (modelDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                                    contentDescription = "选择模型",
+                                    tint = AccentColor
+                                )
+                            }
                         }
                     }
-                }
-
-                if (modelFetchStatus.isNotEmpty()) {
-                    Text(
-                        text = modelFetchStatus,
-                        color = if (modelFetchStatus.contains("失败")) Color.Red.copy(alpha = 0.8f) else AccentColor.copy(alpha = 0.8f),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(bottom = 12.dp, start = 4.dp)
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                if (errorText.isNotEmpty()) {
-                    Text(errorText, color = Color.Red, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                )
+                DropdownMenu(
+                    expanded = modelDropdownExpanded,
+                    onDismissRequest = { modelDropdownExpanded = false },
+                    modifier = Modifier.fillMaxWidth(0.75f).background(Color(0xF6F6FAFE))
                 ) {
-                    TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = com.example.ui.theme.MutedColor)) {
-                        Text("取消")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            if (name.isBlank() || baseUrl.isBlank() || model.isBlank()) {
-                                errorText = "请填写完整配置字段！"
-                            } else {
-                                onSave(name, baseUrl, apiKey, model)
+                    fetchedModels.forEach { modelId ->
+                        DropdownMenuItem(
+                            text = { Text(modelId, color = com.example.ui.theme.FgColor, fontSize = 13.sp) },
+                            onClick = {
+                                model = modelId
+                                modelDropdownExpanded = false
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = com.example.ui.theme.SurfaceColor)
-                    ) {
-                        Text("保存", fontWeight = FontWeight.Bold)
+                        )
                     }
                 }
+            }
+
+            if (modelFetchStatus.isNotEmpty()) {
+                Text(
+                    text = modelFetchStatus,
+                    color = if (modelFetchStatus.contains("失败")) DangerColor else AccentColor,
+                    fontSize = 11.sp
+                )
+            }
+            if (errorText.isNotEmpty()) {
+                Text(errorText, color = DangerColor, fontSize = 12.sp)
             }
         }
     }

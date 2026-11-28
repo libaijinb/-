@@ -1,26 +1,54 @@
 package com.example.ui
 
-import androidx.compose.animation.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,10 +58,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.api.AiApiClient
 import com.example.data.InsightEntity
 import com.example.data.toDomainIdList
+import com.example.ui.components.resolveDomainDisplayName
+import com.example.ui.glass.CapsuleShape
+import com.example.ui.glass.LiquidButton
+import com.example.ui.glass.LiquidGlassSurface
+import com.example.ui.glass.LiquidIconOrb
+import com.example.ui.glass.LiquidTextField
 import com.example.ui.theme.AccentColor
-import com.example.ui.theme.SurfaceColor
-import com.example.ui.theme.SurfaceInset
-import androidx.compose.ui.focus.onFocusChanged
+import com.example.ui.theme.AccentSoftColor
+import com.example.ui.theme.BorderRule
+import com.example.ui.theme.Fg2Color
+import com.example.ui.theme.FgColor
+import com.example.ui.theme.LiquidAmbientBackground
+import com.example.ui.theme.LiquidGlassTier
+import com.example.ui.theme.LocalAmbientBackdrop
+import com.example.ui.theme.MutedColor
+import com.example.ui.theme.SignalBlue
+import com.example.ui.theme.liquidGlass
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -45,113 +88,159 @@ fun InsightDetailDialog(
 ) {
     var isFullScreen by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
-    
+
     val insights by viewModel.insights.collectAsStateWithLifecycle()
     val latestInsight = remember(insights, insight) {
         insights.find { it.id == insight.id } ?: insight
     }
     val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
-    
+
     var editedContent by remember(latestInsight.content) { mutableStateOf(latestInsight.content) }
     var showDomainEditor by remember { mutableStateOf(false) }
-    
-    // Load persisted AI guide from the database, unique to this insight
     var aiGuideContent by remember(latestInsight.aiActionGuide) { mutableStateOf(latestInsight.aiActionGuide) }
     var isGenerating by remember { mutableStateOf(false) }
-    
     val coroutineScope = rememberCoroutineScope()
-    
-    val content = @Composable {
-        Column(modifier = Modifier
-            .fillMaxSize()
-            .background(SurfaceColor)
-            .let { modifier ->
-                if (isFullScreen) {
-                    modifier.systemBarsPadding().imePadding()
-                } else {
-                    modifier.imePadding()
-                }
-            }
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+
+    val domainName = remember(latestInsight.primaryDomainId, latestInsight.domains, activeDomains) {
+        val rawId = latestInsight.primaryDomainId.ifBlank { latestInsight.domains.substringBefore(",") }
+        resolveDomainDisplayName(rawId, activeDomains)
+    }
+
+    val bodyContent: @Composable () -> Unit = {
+        val scrollState = rememberScrollState()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isFullScreen) Modifier.systemBarsPadding().imePadding() else Modifier.imePadding()
+                )
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 顶部液态玻璃栏
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (isEditing) t("编辑卡片", "Edit Card", viewModel) else t("认知卡片详情", "Insight Details", viewModel),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = com.example.ui.theme.FgColor
-                )
-                Row {
-                    IconButton(onClick = { showDomainEditor = true }) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = "编辑主要和次要领域",
-                            tint = AccentColor
-                        )
-                    }
-                    IconButton(onClick = { isFullScreen = !isFullScreen }) {
-                        Icon(
-                            if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                            contentDescription = "Full Screen",
-                            tint = com.example.ui.theme.MutedColor
-                        )
-                    }
-                    if (!isFullScreen) {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = com.example.ui.theme.MutedColor)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (isEditing) t("编辑认知卡片", "Edit Card", viewModel) else t("认知卡片详情", "Insight Details", viewModel),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FgColor
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CapsuleShape)
+                                .background(AccentSoftColor)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(domainName, fontSize = 10.5.sp, color = AccentColor, fontWeight = FontWeight.SemiBold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CapsuleShape)
+                                .background(SignalBlue.copy(alpha = 0.12f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(latestInsight.cognitiveLevel, fontSize = 10.5.sp, color = SignalBlue, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
+                LiquidIconOrb(
+                    onClick = { showDomainEditor = true },
+                    backdrop = null,
+                    contentDescription = "编辑主要和次要领域",
+                    size = 36.dp,
+                    iconTint = AccentColor
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                LiquidIconOrb(
+                    onClick = { isFullScreen = !isFullScreen },
+                    backdrop = null,
+                    contentDescription = if (isFullScreen) "退出全屏" else "全屏查看",
+                    size = 36.dp,
+                    iconTint = Fg2Color
+                ) {
+                    Icon(
+                        if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                LiquidIconOrb(
+                    onClick = onDismiss,
+                    backdrop = null,
+                    contentDescription = "关闭",
+                    size = 36.dp,
+                    iconTint = Fg2Color
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            val scrollState = rememberScrollState()
-            Column(modifier = Modifier
-                .weight(1f)
-                .verticalScroll(scrollState)
+
+            HorizontalDivider(color = BorderRule)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (isEditing) {
-                    OutlinedTextField(
+                    LiquidTextField(
                         value = editedContent,
                         onValueChange = { editedContent = it },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AccentColor,
-                            focusedTextColor = com.example.ui.theme.FgColor,
-                            unfocusedTextColor = com.example.ui.theme.FgColor
-                        )
+                        label = t("卡片内容", "Content", viewModel),
+                        singleLine = false,
+                        minLines = 4,
+                        maxLines = 10,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { isEditing = false }) {
-                            Text(t("取消", "Cancel", viewModel), color = com.example.ui.theme.MutedColor)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        LiquidButton(onClick = { isEditing = false }, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                            Text(t("取消", "Cancel", viewModel), fontSize = 12.5.sp)
                         }
-                        Button(
+                        LiquidButton(
                             onClick = {
                                 viewModel.updateInsight(latestInsight.copy(content = editedContent))
                                 isEditing = false
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentColor)
+                            backdrop = null,
+                            height = 38.dp,
+                            horizontalPadding = 18.dp,
+                            tint = AccentColor
                         ) {
-                            Text(t("保存", "Save", viewModel), color = Color.White)
+                            Text(t("保存", "Save", viewModel), fontSize = 12.5.sp, color = Color.White)
                         }
                     }
                 } else {
-                    Text(
-                        text = editedContent,
-                        color = com.example.ui.theme.FgColor,
-                        fontSize = 15.sp,
-                        lineHeight = 24.sp
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(tier = LiquidGlassTier.Card, cornerRadius = 18.dp)
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = editedContent,
+                            color = FgColor,
+                            fontSize = 15.sp,
+                            lineHeight = 24.sp
+                        )
+                    }
+
                     if (aiGuideContent == null && !isGenerating) {
-                        Button(
+                        LiquidButton(
                             onClick = {
                                 isGenerating = true
                                 coroutineScope.launch {
@@ -180,96 +269,84 @@ fun InsightDetailDialog(
                                     isGenerating = false
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = SurfaceInset)
+                            backdrop = null,
+                            height = 42.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = "AI", modifier = Modifier.size(16.dp), tint = AccentColor)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(t("AI 生成“知行合一”行动指南", "AI Generate Action Guide", viewModel), color = AccentColor)
+                            Text(t("AI 生成“知行合一”行动指南", "AI Generate Action Guide", viewModel), color = AccentColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else if (isGenerating) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = AccentColor, strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(t("AI正在思考中...", "AI is thinking...", viewModel), color = com.example.ui.theme.MutedColor)
-                        }
-                    } else if (aiGuideContent != null) {
-                        HorizontalDivider(color = com.example.ui.theme.BorderRule)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "AI", modifier = Modifier.size(20.dp), tint = AccentColor)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = t("知行合一行动指南", "Action Guide", viewModel),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AccentColor
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        MarkdownText(
-                            markdown = aiGuideContent!!,
-                            textColor = com.example.ui.theme.FgColor,
-                            fontSize = 14.sp
-                        )
-                        
-                        Spacer(modifier = Modifier.height(24.dp))
-                        HorizontalDivider(color = com.example.ui.theme.BorderRule.copy(alpha = 0.5f))
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        Text(
-                            text = t("💡 对上述内容提问，或输入特定修改要求：", "💡 Ask questions or request modifications to this guide:", viewModel),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AccentColor,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                        
-                        var customRequest by remember { mutableStateOf("") }
-                        var isRefining by remember { mutableStateOf(false) }
-                        
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = AccentColor, strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(t("AI正在思考中...", "AI is thinking...", viewModel), color = MutedColor, fontSize = 13.sp)
+                        }
+                    } else if (aiGuideContent != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 18.dp)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = "AI", modifier = Modifier.size(18.dp), tint = AccentColor)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = t("知行合一行动指南", "Action Guide", viewModel),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AccentColor
+                                )
+                            }
+                            MarkdownText(
+                                markdown = aiGuideContent.orEmpty(),
+                                textColor = FgColor,
+                                fontSize = 13.5.sp
+                            )
+                        }
+
+                        Text(
+                            text = t("💡 对上述内容提问，或输入特定修改要求：", "💡 Ask questions or request modifications to this guide:", viewModel),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentColor
+                        )
+
+                        var customRequest by remember { mutableStateOf("") }
+                        var isRefining by remember { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LiquidTextField(
                                 value = customRequest,
                                 onValueChange = { customRequest = it },
-                                placeholder = {
-                                    Text(
-                                        text = t("例如：结合我的具体工作、更具体一些...", "E.g. tailor for my specific job, provide more detail...", viewModel),
-                                        fontSize = 12.sp,
-                                        color = com.example.ui.theme.MutedColor
-                                    )
-                                },
+                                placeholder = t("例如：结合我的具体工作、更具体一些...", "E.g. tailor for my job...", viewModel),
+                                singleLine = false,
+                                maxLines = 3,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(max = 80.dp)
                                     .onFocusChanged { focusState ->
                                         if (focusState.isFocused) {
                                             coroutineScope.launch {
-                                                // Wait for soft keyboard to finish rendering/resizing
                                                 delay(300)
                                                 scrollState.animateScrollTo(scrollState.maxValue)
                                             }
                                         }
-                                    },
-                                textStyle = TextStyle(fontSize = 13.sp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = AccentColor,
-                                    unfocusedBorderColor = com.example.ui.theme.BorderRule,
-                                    focusedTextColor = com.example.ui.theme.FgColor,
-                                    unfocusedTextColor = com.example.ui.theme.FgColor,
-                                    focusedContainerColor = SurfaceColor,
-                                    unfocusedContainerColor = SurfaceColor,
-                                ),
-                                shape = RoundedCornerShape(12.dp)
+                                    }
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                             if (isRefining) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = AccentColor, strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = AccentColor, strokeWidth = 2.dp)
                             } else {
-                                IconButton(
+                                LiquidIconOrb(
                                     onClick = {
                                         if (customRequest.isNotBlank()) {
                                             isRefining = true
@@ -308,65 +385,102 @@ fun InsightDetailDialog(
                                             }
                                         }
                                     },
-                                    modifier = Modifier
-                                        .background(if (customRequest.isNotBlank()) AccentColor else SurfaceInset, RoundedCornerShape(50.dp))
-                                        .size(36.dp)
+                                    backdrop = null,
+                                    contentDescription = "发送请求",
+                                    size = 40.dp,
+                                    tint = if (customRequest.isNotBlank()) AccentColor else Color.Unspecified,
+                                    iconTint = if (customRequest.isNotBlank()) Color.White else MutedColor
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Send,
-                                        contentDescription = "Send",
-                                        tint = if (customRequest.isNotBlank()) Color.White else com.example.ui.theme.MutedColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(if (isFullScreen) 140.dp else 100.dp))
+                        Spacer(modifier = Modifier.height(if (isFullScreen) 80.dp else 40.dp))
                     }
                 }
             }
-            
+
             if (!isEditing && !isFullScreen) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { isEditing = true }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(16.dp), tint = com.example.ui.theme.MutedColor)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(t("编辑", "Edit", viewModel), color = com.example.ui.theme.MutedColor)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidButton(
+                        onClick = { isEditing = true },
+                        backdrop = null,
+                        height = 38.dp,
+                        horizontalPadding = 16.dp
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text(t("编辑正文", "Edit", viewModel), fontSize = 12.5.sp)
                     }
-                    Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = AccentColor)) {
-                        Text(t("关闭", "Close", viewModel), color = Color.White)
+                    LiquidButton(
+                        onClick = onDismiss,
+                        backdrop = null,
+                        height = 38.dp,
+                        horizontalPadding = 18.dp,
+                        tint = AccentColor
+                    ) {
+                        Text(t("完成", "Close", viewModel), fontSize = 12.5.sp, color = Color.White)
                     }
                 }
             }
         }
     }
-    
-    if (isFullScreen) {
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            content()
-        }
-    } else {
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(
-                decorFitsSystemWindows = false
-            )
-        ) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        if (isFullScreen) {
+            val fullBackdrop = rememberLayerBackdrop()
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.85f) // Slightly taller to fit the interactive box
-                    .border(1.dp, com.example.ui.theme.BorderRule, RoundedCornerShape(16.dp))
+                    .fillMaxSize()
+                    .animateContentSize(tween(240))
             ) {
-                content()
+                LiquidAmbientBackground(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(fullBackdrop)
+                )
+                androidx.compose.runtime.CompositionLocalProvider(LocalAmbientBackdrop provides fullBackdrop) {
+                    bodyContent()
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x400B1220))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth(0.92f)
+                        .fillMaxHeight(0.84f)
+                        .animateContentSize(tween(240))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadius = 28.dp,
+                    tintColor = Color(0xDCFFFFFF),
+                    enableLiveRefraction = false
+                ) {
+                    bodyContent()
+                }
             }
         }
     }

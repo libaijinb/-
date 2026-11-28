@@ -130,6 +130,7 @@ fun LiquidMindMapCanvas(
     onToggleCheck: ((MindNode) -> Unit)? = null,
     fitTrigger: Int = 0,
     interactivePanZoom: Boolean = true,
+    minFitScale: Float = 0.34f,
     canvasTestTag: String = "liquid_mind_map_canvas"
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -150,7 +151,7 @@ fun LiquidMindMapCanvas(
                 textDecoration = if (node.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                 lineHeight = 19.sp
             )
-            val maxTextW = if (depth == 0) 150 else 230
+            val maxTextW = if (depth == 0) 150 else 280
             val titleLayout = textMeasurer.measure(
                 text = AnnotatedString(node.title),
                 style = titleStyle,
@@ -185,14 +186,15 @@ fun LiquidMindMapCanvas(
     val coroutineScope = rememberCoroutineScope()
     val decaySpec = remember { exponentialDecay<Float>(frictionMultiplier = 1.6f) }
     var userInteracted by remember(root.id, layoutMode) { mutableStateOf(false) }
+    var hasFittedOnce by remember(root.id) { mutableStateOf(false) }
 
     fun computeFitTarget(): Triple<Float, Float, Float>? {
         if (viewportSize.width <= 0 || viewportSize.height <= 0) return null
         val bounds = layout.contentBounds
         val availW = (viewportSize.width - 44f).coerceAtLeast(1f)
         val availH = (viewportSize.height - 44f).coerceAtLeast(1f)
-        val targetScale = min(availW / bounds.width.coerceAtLeast(1f), availH / bounds.height.coerceAtLeast(1f))
-            .coerceIn(0.32f, 1.35f)
+        val rawFit = min(availW / bounds.width.coerceAtLeast(1f), availH / bounds.height.coerceAtLeast(1f))
+        val targetScale = rawFit.coerceIn(minFitScale, 1.35f)
         val targetPanX = (viewportSize.width - bounds.width * targetScale) / 2f - bounds.left * targetScale
         val targetPanY = (viewportSize.height - bounds.height * targetScale) / 2f - bounds.top * targetScale
         return Triple(targetPanX, targetPanY, targetScale)
@@ -202,12 +204,20 @@ fun LiquidMindMapCanvas(
         if (fitTrigger > 0) userInteracted = false
     }
 
-    LaunchedEffect(viewportSize, layout.contentBounds, layoutMode, root.id, fitTrigger) {
+    LaunchedEffect(viewportSize, layout.contentBounds, layoutMode, root.id, fitTrigger, minFitScale) {
         val fit = computeFitTarget() ?: return@LaunchedEffect
         if (!userInteracted || fitTrigger > 0) {
-            panX.snapTo(fit.first)
-            panY.snapTo(fit.second)
-            zoom.snapTo(fit.third)
+            if (!hasFittedOnce) {
+                panX.snapTo(fit.first)
+                panY.snapTo(fit.second)
+                zoom.snapTo(fit.third)
+                hasFittedOnce = true
+            } else {
+                val spec = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                launch { panX.animateTo(fit.first, spec) }
+                launch { panY.animateTo(fit.second, spec) }
+                launch { zoom.animateTo(fit.third, spec) }
+            }
         }
     }
 
@@ -638,6 +648,7 @@ fun TodayMindMapPreviewCard(
                     expandedIds = expandedIds,
                     layoutMode = layoutMode,
                     fitTrigger = fitTrigger,
+                    minFitScale = 0.62f,
                     onToggleExpand = { node ->
                         expandedIdList = if (node.id in expandedIds) {
                             expandedIdList - node.id

@@ -159,6 +159,7 @@ import com.example.ui.glass.LiquidIconOrb
 import com.example.ui.glass.LiquidSegmentedControl
 import com.example.ui.glass.LiquidSelectionChip
 import com.example.ui.glass.LiquidTextField
+import com.example.ui.glass.LocalLiquidToast
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
 import com.example.ui.theme.BgColor
@@ -222,6 +223,7 @@ fun TodayWorkspaceScreen(
     val dailyAdvice by viewModel.dailyAdvice.collectAsStateWithLifecycle()
     val isGeneratingAdvice by viewModel.isGeneratingAdvice.collectAsStateWithLifecycle()
     val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
+    val showToast = LocalLiquidToast.current
     val snackbarHostState = remember { SnackbarHostState() }
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     var capture by rememberSaveable { mutableStateOf("") }
@@ -394,8 +396,14 @@ fun TodayWorkspaceScreen(
                         task = task,
                         source = task.linkedDocId?.let(documentById::get),
                         onOpen = { actionDetail = task },
-                        onComplete = { viewModel.toggleTask(task) },
-                        onRemove = { viewModel.setInWorkspace("action", task.id, false) },
+                        onComplete = {
+                            viewModel.toggleTask(task)
+                            showToast(if (task.isCompleted) "已恢复为待办" else "已完成行动「${task.title}」")
+                        },
+                        onRemove = {
+                            viewModel.setInWorkspace("action", task.id, false)
+                            showToast("已移出今日工作区")
+                        },
                         onEditDomains = {
                             domainEditorTarget = DomainEditorTarget(
                                 type = "ACTION",
@@ -422,8 +430,14 @@ fun TodayWorkspaceScreen(
                         habit = habit,
                         checked = checked,
                         streakCount = checkIns.count { it.habitId == habit.id },
-                        onToggle = { viewModel.toggleHabit(habit) },
-                        onRemove = { viewModel.setInWorkspace("habit", habit.id, false) },
+                        onToggle = {
+                            viewModel.toggleHabit(habit)
+                            showToast(if (checked) "已取消今日打卡" else "习惯「${habit.title}」今日打卡 +1")
+                        },
+                        onRemove = {
+                            viewModel.setInWorkspace("habit", habit.id, false)
+                            showToast("已移出今日工作区")
+                        },
                         onEditDomains = {
                             domainEditorTarget = DomainEditorTarget(
                                 type = "HABIT",
@@ -1263,6 +1277,7 @@ fun ReviewWorkspaceScreen(
     val submitting by viewModel.isCheckInSubmitting.collectAsStateWithLifecycle()
     val dailyItems by viewModel.dailyWorkspaceItems.collectAsStateWithLifecycle()
     val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
+    val showToast = LocalLiquidToast.current
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     var reflection by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableIntStateOf(0) }
@@ -1326,11 +1341,19 @@ fun ReviewWorkspaceScreen(
                         val todayItem = dailyItems.todayItem("action", task.id)
                         ActionRow(
                             task = task,
-                            onToggle = { viewModel.toggleTask(task) },
+                            onToggle = {
+                                viewModel.toggleTask(task)
+                                showToast(if (task.isCompleted) "已恢复为待办" else "已完成行动「${task.title}」")
+                            },
                             todayItem = todayItem,
                             onToggleToday = {
-                                if (todayItem == null) viewModel.addToToday("action", task.id)
-                                else viewModel.removeFromToday("action", task.id)
+                                if (todayItem == null) {
+                                    viewModel.addToToday("action", task.id)
+                                    showToast("已加入今日工作区")
+                                } else {
+                                    viewModel.removeFromToday("action", task.id)
+                                    showToast("已移出今日工作区")
+                                }
                             },
                             onEditDomains = {
                                 domainEditorTarget = DomainEditorTarget(
@@ -1349,11 +1372,15 @@ fun ReviewWorkspaceScreen(
                 } else {
                     items(habits, key = { "all-habit-${it.id}" }) { habit ->
                         val todayItem = dailyItems.todayItem("habit", habit.id)
+                        val isHabitDoneToday = habitCheckIns.any { it.habitId == habit.id && it.date == today }
                         HabitRow(
                             habit = habit,
-                            checked = habitCheckIns.any { it.habitId == habit.id && it.date == today },
+                            checked = isHabitDoneToday,
                             streakCount = habitCheckIns.count { it.habitId == habit.id },
-                            onToggle = { viewModel.toggleHabit(habit) },
+                            onToggle = {
+                                viewModel.toggleHabit(habit)
+                                showToast(if (isHabitDoneToday) "已取消今日打卡" else "习惯「${habit.title}」今日打卡 +1")
+                            },
                             onEditDomains = {
                                 domainEditorTarget = DomainEditorTarget(
                                     "HABIT", habit.id, habit.title, habit.primaryDomainId,
@@ -1362,8 +1389,13 @@ fun ReviewWorkspaceScreen(
                             },
                             todayItem = todayItem,
                             onToggleToday = {
-                                if (todayItem == null) viewModel.addToToday("habit", habit.id)
-                                else viewModel.removeFromToday("habit", habit.id)
+                                if (todayItem == null) {
+                                    viewModel.addToToday("habit", habit.id)
+                                    showToast("已加入今日工作区")
+                                } else {
+                                    viewModel.removeFromToday("habit", habit.id)
+                                    showToast("已移出今日工作区")
+                                }
                             }
                         )
                     }

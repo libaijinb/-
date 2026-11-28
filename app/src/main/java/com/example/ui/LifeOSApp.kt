@@ -67,11 +67,14 @@ import com.example.ui.glass.LiquidBottomTabs
 import com.example.ui.glass.LiquidButton
 import com.example.ui.glass.LiquidCheckBox
 import com.example.ui.glass.LiquidDialogShell
+import com.example.ui.glass.LiquidFeedbackToast
 import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidIconOrb
 import com.example.ui.glass.LiquidSelectionChip
 import com.example.ui.glass.LiquidTextField
+import com.example.ui.glass.LiquidToastMessage
 import com.example.ui.glass.LocalGlassPrefs
+import com.example.ui.glass.LocalLiquidToast
 import com.example.ui.glass.rememberLiquidGlassPrefsController
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.*
@@ -109,6 +112,16 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
     var selectedDocForDetail by remember { mutableStateOf<DocumentEntity?>(null) }
     var studyDoc by remember { mutableStateOf<DocumentEntity?>(null) }
     var showAddInsightDialog by remember { mutableStateOf(false) }
+    var toastMessage by remember { mutableStateOf<LiquidToastMessage?>(null) }
+    val showToast: (String) -> Unit = remember {
+        { text -> toastMessage = LiquidToastMessage(System.nanoTime(), text) }
+    }
+    LaunchedEffect(toastMessage?.id) {
+        if (toastMessage != null) {
+            delay(1800)
+            toastMessage = null
+        }
+    }
 
     val context = LocalContext.current
     val glassPrefsController = rememberLiquidGlassPrefsController(context)
@@ -131,7 +144,8 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
         LocalContentBackdrop provides contentBackdrop,
         LocalBottomDockInset provides if (hideFloatingDock) 0.dp else 88.dp,
         LocalGlassPrefs provides glassPrefsController.state,
-        LocalActiveDomains provides activeDomains
+        LocalActiveDomains provides activeDomains,
+        LocalLiquidToast provides showToast
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             LiquidAmbientBackground(
@@ -247,8 +261,14 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                                 onSelectLanguage = viewModel::setUiLanguage,
                                 onOpenAiSettings = { showApiSettingsDialog = true },
                                 onConnectExternalVault = { vaultPicker.launch(null) },
-                                onUsePrivateVault = viewModel::usePrivateVault,
-                                onReindexVault = viewModel::indexVault,
+                                onUsePrivateVault = {
+                                    viewModel.usePrivateVault()
+                                    showToast("已切换至应用私有沙盒存储")
+                                },
+                                onReindexVault = {
+                                    viewModel.indexVault()
+                                    showToast("正在重建知识库 Markdown 索引")
+                                },
                                 onOpenDomainManager = { showDomainManagerDialog = true },
                                 onBack = { showSettingsScreen = false }
                             )
@@ -325,6 +345,11 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                     }
                 }
             }
+
+            LiquidFeedbackToast(
+                message = toastMessage,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 
@@ -333,12 +358,17 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
             initialMode = quickCaptureMode,
             domains = activeDomains,
             onDismiss = { showQuickCapture = false },
-            onSaveFlashNote = { text -> viewModel.addFlashNote(text) },
+            onSaveFlashNote = { text ->
+                viewModel.addFlashNote(text)
+                showToast("闪念已保存到收件箱")
+            },
             onCreateAction = { title, note, domainId, minutes, dueOffsetDays ->
                 viewModel.createQuickAction(title, note, domainId, minutes, dueOffsetDays, addToTodayWorkspace = true)
+                showToast("已新建行动并加入今日工作区")
             },
             onCreateHabit = { title, note, domainId ->
                 viewModel.addHabit(title, note, domainId)
+                showToast("微习惯已创建")
             },
             onImportDocument = { showUploadDialog = true }
         )

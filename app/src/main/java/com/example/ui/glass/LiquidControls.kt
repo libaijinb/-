@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -584,6 +589,69 @@ fun LiquidDialogShell(
                     }
                 }
             }
+        }
+    }
+}
+
+data class LiquidToastMessage(
+    val id: Long,
+    val text: String
+)
+
+val LocalLiquidToast = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/**
+ * 全局轻量液态玻璃微反馈胶囊，悬浮于页面顶部，1.8 秒自动淡出。
+ */
+@Composable
+fun LiquidFeedbackToast(
+    message: LiquidToastMessage?,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = message != null,
+        enter = fadeIn(tween(180)) + slideInVertically(
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+        ) { -it },
+        exit = fadeOut(tween(180)) + slideOutVertically { -it },
+        modifier = modifier
+            .statusBarsPadding()
+            .padding(top = 10.dp, start = 20.dp, end = 20.dp)
+    ) {
+        val current = message ?: return@AnimatedVisibility
+        Row(
+            modifier = Modifier
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CapsuleShape,
+                    ambientColor = Color(0x220F172A),
+                    spotColor = Color(0x220F172A)
+                )
+                .clip(CapsuleShape)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xF5FFFFFF), Color(0xE8EAF5FE))
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.96f), CapsuleShape)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = AccentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = current.text,
+                color = FgColor,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

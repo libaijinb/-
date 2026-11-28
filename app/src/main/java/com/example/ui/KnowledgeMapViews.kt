@@ -111,6 +111,9 @@ import com.example.data.MarkdownNodeEditRef
 import com.example.data.domainSelection
 import com.example.data.toDomainIdList
 import com.example.ui.components.LocalActiveDomains
+import com.example.ui.glass.LiquidButton
+import com.example.ui.glass.LiquidDialogShell
+import com.example.ui.glass.LiquidTextField
 import com.example.ui.mindmap.FullLiquidMindMapScreen
 import com.example.ui.mindmap.TodayMindMapPreviewCard
 import com.example.ui.mindmap.buildTodayMindTree
@@ -852,24 +855,37 @@ private fun EditKnowledgeNodeDialog(
     onSave: (String) -> Unit
 ) {
     var value by remember(initialValue) { mutableStateOf(initialValue) }
-    AlertDialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        title = { Text("编辑节点") },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                label = { Text("节点内容") },
-                minLines = 2,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(value) }, enabled = value.isNotBlank()) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        title = "编辑节点",
+        subtitle = "修改思维导图节点文本内容",
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                Text("取消", fontSize = 12.5.sp)
+            }
+            LiquidButton(
+                onClick = { onSave(value) },
+                backdrop = null,
+                height = 38.dp,
+                horizontalPadding = 16.dp,
+                tint = AccentColor,
+                enabled = value.isNotBlank()
+            ) {
+                Text("保存", fontSize = 12.5.sp, color = Color.White)
+            }
+        }
+    ) {
+        LiquidTextField(
+            value = value,
+            onValueChange = { value = it },
+            label = "节点内容",
+            placeholder = "输入节点内容…",
+            singleLine = false,
+            minLines = 2,
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable

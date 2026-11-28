@@ -153,10 +153,12 @@ import com.example.ui.components.resolveDomainDisplayName
 import com.example.ui.glass.CapsuleShape
 import com.example.ui.glass.LiquidButton
 import com.example.ui.glass.LiquidCheckBox
+import com.example.ui.glass.LiquidDialogShell
 import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidIconOrb
 import com.example.ui.glass.LiquidSegmentedControl
 import com.example.ui.glass.LiquidSelectionChip
+import com.example.ui.glass.LiquidTextField
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.AccentSoftColor
 import com.example.ui.theme.BgColor
@@ -822,33 +824,63 @@ fun LibraryWorkspaceScreen(
     }
 
     if (showFilters) {
-        ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = SurfaceColor) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
-                Text("人生领域", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(12.dp))
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            containerColor = Color(0xF5F4F8FD),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("筛选人生领域", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FgColor)
                 activeDomains.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         row.forEach { domain ->
-                            FilterChip(
+                            LiquidSelectionChip(
+                                label = resolveDomainDisplayName(domain.id, activeDomains),
                                 selected = selectedDomain == domain.id,
-                                onClick = { viewModel.setSelectedDomain(domain.id) },
-                                label = { Text(domain.name) },
-                                modifier = Modifier.weight(1f),
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentSoftColor)
+                                onClick = {
+                                    viewModel.setSelectedDomain(if (selectedDomain == domain.id) "All" else domain.id)
+                                },
+                                showCheckWhenSelected = true,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                TextButton(onClick = {
-                    viewModel.setSelectedDomain("All")
-                    viewModel.setSelectedCognitiveLevel("All")
-                    showFilters = false
-                }) { Text("清除筛选") }
-                TextButton(onClick = {
-                    showFilters = false
-                    showDomainManager = true
-                }) { Text("管理领域") }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidButton(
+                        onClick = {
+                            viewModel.setSelectedDomain("All")
+                            viewModel.setSelectedCognitiveLevel("All")
+                            showFilters = false
+                        },
+                        backdrop = null,
+                        height = 40.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("清除筛选", fontSize = 12.5.sp)
+                    }
+                    LiquidButton(
+                        onClick = {
+                            showFilters = false
+                            showDomainManager = true
+                        },
+                        backdrop = null,
+                        height = 40.dp,
+                        tint = AccentColor,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("管理领域", fontSize = 12.5.sp, color = Color.White)
+                    }
+                }
             }
         }
     }
@@ -907,31 +939,32 @@ private fun DeleteLibraryContentDialog(
         is LibraryDeletionTarget.Document -> target.value.title
         is LibraryDeletionTarget.Insight -> target.value.content
     }
-    AlertDialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        title = { Text(if (isDocument) "彻底删除笔记？" else "彻底删除认知卡片？") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (isDocument) {
-                        "将删除这篇笔记的本地 Markdown，并清理由它提取的认知、行动、习惯、关系、对话和今日工作区引用。此操作不可恢复。"
-                    } else {
-                        "将删除这张认知卡片的本地 Markdown，并清理它的关系、今日工作区引用和由它生成的习惯痕迹。此操作不可恢复。"
-                    },
-                    color = MutedColor,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+        title = if (isDocument) "彻底删除笔记？" else "彻底删除认知卡片？",
+        subtitle = "此操作不可恢复，将同步清理本地关联记录",
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                Text("取消", fontSize = 12.5.sp)
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                colors = ButtonDefaults.textButtonColors(contentColor = DangerColor)
-            ) { Text("彻底删除") }
+            LiquidButton(onClick = onConfirm, backdrop = null, height = 38.dp, horizontalPadding = 16.dp, tint = DangerColor) {
+                Text("彻底删除", fontSize = 12.5.sp, color = Color.White)
+            }
         }
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = FgColor)
+            Text(
+                if (isDocument) {
+                    "将删除这篇笔记的本地 Markdown，并清理由它提取的认知、行动、习惯、关系、对话和今日工作区引用。"
+                } else {
+                    "将删除这张认知卡片的本地 Markdown，并清理它的关系、今日工作区引用和由它生成的习惯痕迹。"
+                },
+                color = MutedColor,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
 }
 
 @Composable
@@ -946,80 +979,134 @@ fun DomainManagerDialog(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingName by rememberSaveable { mutableStateOf("") }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
-    AlertDialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        title = { Text("人生领域") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("主领域会展开完整内容，次要领域只显示引用。删除前必须迁移。", color = MutedColor, style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = newName,
-                        onValueChange = { newName = it },
-                        label = { Text("新增领域") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = {
-                            onAdd(newName, newName)
-                            newName = ""
-                        },
-                        enabled = newName.isNotBlank()
-                    ) { Text("添加") }
+        title = "管理人生领域",
+        subtitle = "主领域在导图中展开完整内容，删除前需迁移归属",
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 18.dp, tint = AccentColor) {
+                Text("完成", fontSize = 12.5.sp, color = Color.White)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LiquidTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = "新增自定义领域名称…",
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidButton(
+                    onClick = {
+                        onAdd(newName, newName)
+                        newName = ""
+                    },
+                    backdrop = null,
+                    height = 42.dp,
+                    horizontalPadding = 14.dp,
+                    tint = AccentColor,
+                    enabled = newName.isNotBlank()
+                ) {
+                    Text("添加", fontSize = 12.sp, color = Color.White)
                 }
-                domains.filter { it.id != "uncategorized" }.forEach { domain ->
-                    if (editingId == domain.id) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = editingName,
-                                onValueChange = { editingName = it },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = {
+            }
+            domains.filter { it.id != "uncategorized" }.forEach { domain ->
+                val displayName = resolveDomainDisplayName(domain.id, domains)
+                if (editingId == domain.id) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidTextField(
+                            value = editingName,
+                            onValueChange = { editingName = it },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LiquidButton(
+                            onClick = {
                                 onRename(domain.id, editingName, editingName)
                                 editingId = null
-                            }) { Text("保存") }
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(domain.name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                            TextButton(onClick = {
-                                editingId = domain.id
-                                editingName = domain.name
-                            }) { Text("修改") }
-                            TextButton(onClick = { deletingId = domain.id }) { Text("删除") }
+                            },
+                            backdrop = null,
+                            height = 36.dp,
+                            horizontalPadding = 12.dp,
+                            tint = AccentColor,
+                            enabled = editingName.isNotBlank()
+                        ) {
+                            Text("保存", fontSize = 12.sp, color = Color.White)
                         }
                     }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 14.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(displayName, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = FgColor, fontSize = 13.sp)
+                        TextButton(onClick = {
+                            editingId = domain.id
+                            editingName = displayName
+                        }) { Text("修改", color = SignalBlue, fontSize = 12.sp) }
+                        TextButton(onClick = { deletingId = domain.id }) { Text("删除", color = DangerColor, fontSize = 12.sp) }
+                    }
                 }
-                deletingId?.let { id ->
-                    var replacement by remember(id) { mutableStateOf(domains.firstOrNull { it.id != id }?.id.orEmpty()) }
-                    Text("选择替代领域后迁移所有内容：", color = DangerColor, style = MaterialTheme.typography.bodySmall)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            }
+            deletingId?.let { id ->
+                var replacement by remember(id) { mutableStateOf(domains.firstOrNull { it.id != id }?.id.orEmpty()) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(tier = LiquidGlassTier.Card, cornerRadius = 16.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("选择替代领域后迁移所有内容：", color = DangerColor, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(domains.filter { it.id != id }, key = { it.id }) { candidate ->
-                            FilterChip(
+                            LiquidSelectionChip(
+                                label = resolveDomainDisplayName(candidate.id, domains),
                                 selected = replacement == candidate.id,
                                 onClick = { replacement = candidate.id },
-                                label = { Text(candidate.name) }
+                                showCheckWhenSelected = true
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { deletingId = null }) { Text("取消") }
-                        TextButton(
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
+                        LiquidButton(onClick = { deletingId = null }, backdrop = null, height = 34.dp, horizontalPadding = 12.dp) {
+                            Text("取消", fontSize = 12.sp)
+                        }
+                        LiquidButton(
                             onClick = {
                                 onDelete(id, replacement)
                                 deletingId = null
                             },
+                            backdrop = null,
+                            height = 34.dp,
+                            horizontalPadding = 12.dp,
+                            tint = DangerColor,
                             enabled = replacement.isNotBlank()
-                        ) { Text("迁移并删除") }
+                        ) {
+                            Text("迁移并删除", fontSize = 12.sp, color = Color.White)
+                        }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } }
-    )
+        }
+    }
 }
 
 @Composable
@@ -2108,9 +2195,8 @@ private fun ActionDetailDialog(
             available = available
         )
     }
-    val domainNames = remember(selection, available) { available.associateBy { it.id } }
-    val primaryName = domainNames[selection.primaryId]?.name ?: "未分类"
-    val secondaryNames = selection.secondaryIds.mapNotNull { domainNames[it]?.name }
+    val primaryName = resolveDomainDisplayName(selection.primaryId, available)
+    val secondaryNames = selection.secondaryIds.map { resolveDomainDisplayName(it, available) }
 
     var editTitle by rememberSaveable(task.title) { mutableStateOf(task.title) }
     var editDescription by rememberSaveable(task.description) { mutableStateOf(task.description) }
@@ -2121,238 +2207,189 @@ private fun ActionDetailDialog(
     val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     val isOverdue = !task.isCompleted && task.dueDate.isNotBlank() && task.dueDate < todayStr
 
-    Dialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        title = "行动详情",
+        subtitle = when {
+            task.isCompleted -> "状态 · 已完成"
+            isOverdue -> "状态 · 已逾期 · ${task.dueDate}"
+            else -> "状态 · 进行中"
+        }
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 28.dp),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier
+                .heightIn(max = 540.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
-                shape = RoundedCornerShape(8.dp),
-                color = SurfaceColor,
-                tonalElevation = 6.dp,
-                shadowElevation = 16.dp
-            ) {
+            if (isEditing) {
+                LiquidTextField(
+                    value = editTitle,
+                    onValueChange = { editTitle = it },
+                    label = "行动标题",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LiquidTextField(
+                    value = editDescription,
+                    onValueChange = { editDescription = it },
+                    label = "完成标准",
+                    placeholder = "填写清晰的完成标准…",
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidTextField(
+                        value = editDueDate,
+                        onValueChange = { editDueDate = it },
+                        label = "截止日期",
+                        placeholder = "YYYY-MM-DD",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidTextField(
+                        value = editMinutes,
+                        onValueChange = { editMinutes = it.filter { c -> c.isDigit() } },
+                        label = "时长(分钟)",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidButton(
+                        onClick = { isEditing = false },
+                        backdrop = null,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("取消编辑", fontSize = 13.sp) }
+                    LiquidButton(
+                        onClick = {
+                            val mins = editMinutes.toIntOrNull() ?: task.estimatedMinutes
+                            onSaveDetails(editTitle, editDescription, editDueDate, mins)
+                            isEditing = false
+                        },
+                        backdrop = null,
+                        height = 42.dp,
+                        tint = AccentColor,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("保存修改", fontSize = 13.sp, color = Color.White) }
+                }
+            } else {
+                Text(task.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FgColor)
+
                 Column(
-                    modifier = Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState())
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 16.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(Modifier.fillMaxWidth().height(4.dp).background(
-                        when {
-                            task.isCompleted -> MutedColor
-                            isOverdue -> DangerColor
-                            else -> AccentColor
+                    Text("完成标准", color = MutedColor, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        task.description.ifBlank { "未设置完成标准" },
+                        color = Fg2Color,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionDetailMetric(
+                        icon = Icons.Default.Schedule,
+                        label = "预计时长",
+                        value = "${task.estimatedMinutes} 分钟",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionDetailMetric(
+                        icon = Icons.Default.Today,
+                        label = "截止日期",
+                        value = task.dueDate.ifBlank { "未设置" },
+                        modifier = Modifier.weight(1f),
+                        labelColor = if (isOverdue) DangerColor else MutedColor,
+                        valueColor = if (isOverdue) DangerColor else FgColor
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("人生领域", color = MutedColor, style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MetadataLabel("主要 · $primaryName", AccentColor)
+                        secondaryNames.forEach { secName ->
+                            MetadataLabel(secName, SignalBlue)
                         }
-                    ))
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    }
+                }
+
+                if (source != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 14.dp)
+                            .clickable { onSource(source) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(44.dp).background(AccentSoftColor, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.TaskAlt,
-                                    contentDescription = null,
-                                    tint = if (isOverdue) DangerColor else AccentColor
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("行动详情", color = if (isOverdue) DangerColor else AccentColor, style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    if (task.isCompleted) "已完成"
-                                    else if (isOverdue) "已逾期 · ${task.dueDate}"
-                                    else "进行中",
-                                    color = MutedColor,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Default.Close, contentDescription = "关闭行动详情")
-                            }
+                        Icon(Icons.Default.Link, contentDescription = null, tint = SignalBlue)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("来源笔记", color = MutedColor, style = MaterialTheme.typography.labelSmall)
+                            Text(source.title, color = SignalBlue, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SignalBlue)
+                    }
+                }
 
-                        if (isEditing) {
-                            // --- Editable fields ---
-                            OutlinedTextField(
-                                value = editTitle,
-                                onValueChange = { editTitle = it },
-                                label = { Text("行动标题") },
-                                singleLine = true,
-                                colors = workspaceTextFieldColors(),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = editDescription,
-                                onValueChange = { editDescription = it },
-                                label = { Text("完成标准") },
-                                minLines = 2,
-                                maxLines = 4,
-                                colors = workspaceTextFieldColors(),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedTextField(
-                                    value = editDueDate,
-                                    onValueChange = { editDueDate = it },
-                                    label = { Text("截止日期") },
-                                    placeholder = { Text("YYYY-MM-DD") },
-                                    singleLine = true,
-                                    colors = workspaceTextFieldColors(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = editMinutes,
-                                    onValueChange = { editMinutes = it.filter { c -> c.isDigit() } },
-                                    label = { Text("时长(分钟)") },
-                                    singleLine = true,
-                                    colors = workspaceTextFieldColors(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                TactileKey(
-                                    onClick = { isEditing = false },
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) { Text("取消编辑") }
-                                TactileKey(
-                                    onClick = {
-                                        val mins = editMinutes.toIntOrNull() ?: task.estimatedMinutes
-                                        onSaveDetails(editTitle, editDescription, editDueDate, mins)
-                                        isEditing = false
-                                    },
-                                    selected = true,
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) { Text("保存修改") }
-                            }
-                        } else {
-                            // --- Display mode ---
-                            Text(task.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("完成标准", color = MutedColor, style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    task.description.ifBlank { "未设置完成标准" },
-                                    color = Fg2Color,
-                                    style = MaterialTheme.typography.bodyLarge
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ActionDetailMetric(
-                                    icon = Icons.Default.Schedule,
-                                    label = "预计时长",
-                                    value = "${task.estimatedMinutes} 分钟",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ActionDetailMetric(
-                                    icon = Icons.Default.Today,
-                                    label = "截止日期",
-                                    value = task.dueDate.ifBlank { "未设置" },
-                                    modifier = Modifier.weight(1f),
-                                    labelColor = if (isOverdue) DangerColor else MutedColor,
-                                    valueColor = if (isOverdue) DangerColor else FgColor
-                                )
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("人生领域", color = MutedColor, style = MaterialTheme.typography.labelLarge)
-                                Text("主要 · $primaryName", color = FgColor, fontWeight = FontWeight.Medium)
-                                if (secondaryNames.isNotEmpty()) {
-                                    Text("辅助 · ${secondaryNames.joinToString(" · ")}", color = Fg2Color)
-                                }
-                            }
-
-                            if (source != null) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(SurfaceInset, RoundedCornerShape(8.dp))
-                                        .clickable { onSource(source) }
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.Link, contentDescription = null, tint = SignalBlue)
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("来源", color = MutedColor, style = MaterialTheme.typography.labelSmall)
-                                        Text(source.title, color = SignalBlue, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = SignalBlue)
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                TactileKey(
-                                    onClick = onEditDomains,
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("标签")
-                                    }
-                                }
-                                TactileKey(
-                                    onClick = { isEditing = true },
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("截止时间")
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                TactileKey(
-                                    onClick = onComplete,
-                                    selected = task.isCompleted,
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                        Icon(
-                                            if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(if (task.isCompleted) "恢复" else "完成")
-                                    }
-                                }
-                                TactileKey(
-                                    onClick = onRemove,
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp), tint = DangerColor)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("移出", color = DangerColor)
-                                    }
-                                }
-                            }
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidButton(
+                        onClick = onEditDomains,
+                        backdrop = null,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("标签", fontSize = 12.5.sp)
+                    }
+                    LiquidButton(
+                        onClick = { isEditing = true },
+                        backdrop = null,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("详情/时间", fontSize = 12.5.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidButton(
+                        onClick = onComplete,
+                        backdrop = null,
+                        height = 42.dp,
+                        tint = if (task.isCompleted) Color.Unspecified else AccentColor,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            if (task.isCompleted) Icons.Default.CheckCircle else Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(if (task.isCompleted) "恢复待办" else "标记完成", fontSize = 12.5.sp)
+                    }
+                    LiquidButton(
+                        onClick = onRemove,
+                        backdrop = null,
+                        height = 42.dp,
+                        tint = DangerColor,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("移出今日", fontSize = 12.5.sp)
                     }
                 }
             }
@@ -2464,58 +2501,77 @@ private fun TodayPickerDialog(
     var selected by remember(currentItems) {
         mutableStateOf(currentItems.map { it.itemType to it.itemId }.toSet())
     }
-    AlertDialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        title = { Text("选择加入今天") },
-        text = {
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                items(allItems, key = { "${it.first}-${it.second}" }) { item ->
-                    val title = when (item.first) {
-                        "action" -> tasks.firstOrNull { it.id == item.second }?.title
-                        "habit" -> habits.firstOrNull { it.id == item.second }?.title
-                        else -> insights.firstOrNull { it.id == item.second }?.content
-                    }.orEmpty()
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            selected = selected.toMutableSet().apply {
-                                if (!add(item)) remove(item)
-                            }
-                        }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = item in selected,
-                            onCheckedChange = {
-                                selected = selected.toMutableSet().apply {
-                                    if (!add(item)) remove(item)
-                                }
-                            }
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(item.first.replaceFirstChar { it.uppercase() }, color = MutedColor, style = MaterialTheme.typography.labelSmall)
-                            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        title = "选择加入今天",
+        subtitle = "勾选待加入今日专注工作区的行动、习惯或认知",
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
+                Text("取消", fontSize = 12.5.sp)
+            }
+            LiquidButton(
+                onClick = {
+                    val existing = currentItems.map { it.itemType to it.itemId }.toSet()
+                    allItems.forEach { item ->
+                        when {
+                            item in selected && item !in existing -> onAdd(item.first, item.second)
+                            item !in selected && item in existing -> onRemove(item.first, item.second)
                         }
+                    }
+                    onDismiss()
+                },
+                backdrop = null,
+                height = 38.dp,
+                horizontalPadding = 18.dp,
+                tint = AccentColor
+            ) {
+                Text("保存", fontSize = 12.5.sp, color = Color.White)
+            }
+        }
+    ) {
+        LazyColumn(
+            modifier = Modifier.heightIn(max = 460.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(allItems, key = { "${it.first}-${it.second}" }) { item ->
+                val title = when (item.first) {
+                    "action" -> tasks.firstOrNull { it.id == item.second }?.title
+                    "habit" -> habits.firstOrNull { it.id == item.second }?.title
+                    else -> insights.firstOrNull { it.id == item.second }?.content
+                }.orEmpty()
+                val typeLabel = when (item.first) {
+                    "action" -> "行动"
+                    "habit" -> "习惯"
+                    else -> "认知"
+                }
+                val isChecked = item in selected
+                val toggleItem = {
+                    selected = selected.toMutableSet().apply {
+                        if (!add(item)) remove(item)
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(tier = LiquidGlassTier.Inset, cornerRadius = 14.dp)
+                        .clickable { toggleItem() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LiquidCheckBox(
+                        checked = isChecked,
+                        onCheckedChange = toggleItem,
+                        contentDescription = title
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(typeLabel, color = AccentColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = FgColor, fontSize = 13.sp)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val existing = currentItems.map { it.itemType to it.itemId }.toSet()
-                allItems.forEach { item ->
-                    when {
-                        item in selected && item !in existing -> onAdd(item.first, item.second)
-                        item !in selected && item in existing -> onRemove(item.first, item.second)
-                    }
-                }
-                onDismiss()
-            }) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        }
+    }
 }
 
 @Composable
@@ -2915,96 +2971,96 @@ private fun AddHabitDialog(
     var note by rememberSaveable { mutableStateOf("") }
     var primary by rememberSaveable(defaultPrimary) { mutableStateOf(defaultPrimary) }
     var secondary by rememberSaveable(defaultPrimary) { mutableStateOf(emptyList<String>()) }
-    AlertDialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Default.DoneAll, contentDescription = null, tint = AccentColor)
-                Text("建立习惯")
+        title = "建立习惯",
+        subtitle = "定义一个微习惯并绑定到今天的工作区",
+        footer = {
+            LiquidButton(onClick = onDismiss, backdrop = null, height = 40.dp, horizontalPadding = 16.dp) {
+                Text("取消", fontSize = 12.5.sp)
             }
-        },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("习惯名称") },
-                    placeholder = { Text("例如：晚饭后散步") },
-                    leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
-                    singleLine = true,
-                    colors = workspaceTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("habit_title_input")
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("完成标准（可选）") },
-                    placeholder = { Text("例如：连续步行 20 分钟") },
-                    leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
-                    minLines = 2,
-                    maxLines = 4,
-                    colors = workspaceTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("habit_standard_input")
-                )
-                Text("主要标签", style = MaterialTheme.typography.labelLarge)
-                available.chunked(2).forEach { rowDomains ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowDomains.forEach { domain ->
-                            FilterChip(
-                                selected = primary == domain.id,
-                                onClick = {
-                                    primary = domain.id
-                                    secondary = secondary.filterNot { it == domain.id }
-                                },
-                                label = { Text(domain.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.weight(1f),
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentSoftColor)
-                            )
-                        }
-                        if (rowDomains.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-                Text("辅助标签（可多选）", style = MaterialTheme.typography.labelLarge)
-                available.filterNot { it.id == primary }.chunked(2).forEach { rowDomains ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowDomains.forEach { domain ->
-                            FilterChip(
-                                selected = domain.id in secondary,
-                                onClick = {
-                                    secondary = if (domain.id in secondary) secondary - domain.id else secondary + domain.id
-                                },
-                                label = { Text(domain.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.weight(1f),
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentSoftColor)
-                            )
-                        }
-                        if (rowDomains.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
+            LiquidButton(
                 onClick = { onAdd(title.trim(), note.trim(), primary, secondary.filterNot { it == primary }.distinct()) },
+                backdrop = null,
+                height = 40.dp,
+                horizontalPadding = 18.dp,
+                tint = AccentColor,
                 enabled = title.isNotBlank(),
                 modifier = Modifier.testTag("habit_add_confirm")
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("添加到今天")
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text("添加到今天", fontSize = 12.5.sp, color = Color.White)
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LiquidTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = "习惯名称",
+                placeholder = "例如：晚饭后散步",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("habit_title_input")
+            )
+            LiquidTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = "完成标准（可选）",
+                placeholder = "例如：连续步行 20 分钟",
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth().testTag("habit_standard_input")
+            )
+            Text("主要领域", style = MaterialTheme.typography.labelLarge, color = Fg2Color)
+            available.chunked(2).forEach { rowDomains ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowDomains.forEach { domain ->
+                        LiquidSelectionChip(
+                            label = resolveDomainDisplayName(domain.id, available),
+                            selected = primary == domain.id,
+                            onClick = {
+                                primary = domain.id
+                                secondary = secondary.filterNot { it == domain.id }
+                            },
+                            showCheckWhenSelected = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowDomains.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            Text("辅助领域（可多选）", style = MaterialTheme.typography.labelLarge, color = Fg2Color)
+            available.filterNot { it.id == primary }.chunked(2).forEach { rowDomains ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowDomains.forEach { domain ->
+                        LiquidSelectionChip(
+                            label = resolveDomainDisplayName(domain.id, available),
+                            selected = domain.id in secondary,
+                            onClick = {
+                                secondary = if (domain.id in secondary) secondary - domain.id else secondary + domain.id
+                            },
+                            accentColor = SignalBlue,
+                            showCheckWhenSelected = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowDomains.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 private fun parseWorkspaceCoachMessage(content: String): ParsedCoachingMessage {

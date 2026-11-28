@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.example.ui.glass.LiquidButton
+import com.example.ui.glass.LiquidDialogShell
 import com.example.ui.theme.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -870,36 +872,60 @@ fun ConceptMapScreen(
             d.id != docId && !edges.any { e -> e.isManual && ((e.node1.refDoc?.id == docId && e.node2.refDoc?.id == d.id) || (e.node2.refDoc?.id == docId && e.node1.refDoc?.id == d.id)) }
         }
         
-        Dialog(onDismissRequest = { showAddLinkDialog = false }) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceInset),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).border(1.dp, com.example.ui.theme.BorderRule, RoundedCornerShape(16.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp).fillMaxWidth()) {
-                    Text(t("建立双向链接", "Create Bidirectional Link", viewModel), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor, modifier = Modifier.padding(bottom = 12.dp))
-                    if (otherDocs.isEmpty()) {
-                        Text(t("没有可关联的其他文档。", "No other documents available to link.", viewModel), color = com.example.ui.theme.MutedColor, fontSize = 13.sp)
-                    } else {
-                        LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
-                            items(otherDocs) { d ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(SurfaceInset, RoundedCornerShape(8.dp)).clickable {
-                                        viewModel.addDocumentConnection(docId, d.id)
-                                        showAddLinkDialog = false
-                                    }.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = com.example.ui.theme.PrimaryColor, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(text = d.title, color = com.example.ui.theme.FgColor, fontSize = 13.sp)
+        LiquidDialogShell(
+            onDismissRequest = { showAddLinkDialog = false },
+            title = t("建立双向链接", "Create Bidirectional Link", viewModel),
+            subtitle = t("选择要建立关联的另一篇文档", "Select a document to link", viewModel),
+            footer = {
+                LiquidButton(
+                    onClick = { showAddLinkDialog = false },
+                    backdrop = null,
+                    height = 38.dp,
+                    horizontalPadding = 16.dp
+                ) {
+                    Text(t("关闭", "Close", viewModel), fontSize = 12.5.sp)
+                }
+            }
+        ) {
+            if (otherDocs.isEmpty()) {
+                Text(
+                    t("没有可关联的其他文档。", "No other documents available to link.", viewModel),
+                    color = com.example.ui.theme.MutedColor,
+                    fontSize = 13.sp
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(otherDocs) { d ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlass(tier = LiquidGlassTier.Card, cornerRadius = 16.dp)
+                                .clickable {
+                                    viewModel.addDocumentConnection(docId, d.id)
+                                    showAddLinkDialog = false
                                 }
-                            }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = AccentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = d.title,
+                                color = com.example.ui.theme.FgColor,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    TextButton(onClick = { showAddLinkDialog = false }, modifier = Modifier.align(Alignment.End)) {
-                        Text(t("关闭", "Close", viewModel), color = com.example.ui.theme.MutedColor)
                     }
                 }
             }

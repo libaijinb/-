@@ -7,16 +7,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,13 +18,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.LifeDomainDefaults
 import com.example.data.LifeDomainEntity
-import com.example.ui.theme.AccentSoftColor
+import com.example.ui.components.resolveDomainDisplayName
+import com.example.ui.glass.LiquidButton
+import com.example.ui.glass.LiquidDialogShell
+import com.example.ui.glass.LiquidSelectionChip
+import com.example.ui.theme.AccentColor
 import com.example.ui.theme.Fg2Color
 import com.example.ui.theme.MutedColor
+import com.example.ui.theme.SignalBlue
 
 @Composable
 fun DomainAssignmentDialog(
@@ -57,89 +58,109 @@ fun DomainAssignmentDialog(
         )
     }
 
-    AlertDialog(
+    LiquidDialogShell(
         onDismissRequest = onDismiss,
-        title = { Text("编辑人生领域") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        title = "编辑人生领域",
+        subtitle = "主领域决定导图归属，次要领域用于交叉检索",
+        footer = {
+            LiquidButton(
+                onClick = onDismiss,
+                backdrop = null,
+                height = 40.dp,
+                horizontalPadding = 16.dp
             ) {
-                Text(
-                    text = itemTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2
-                )
-                Text(
-                    text = "主要领域在思维导图中展开完整内容；次要领域只显示标题引用。",
-                    color = Fg2Color,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Spacer(Modifier.height(2.dp))
-                Text("主要领域", style = MaterialTheme.typography.labelLarge)
-                available.forEach { domain ->
-                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)) {
-                        RadioButton(
+                Text("取消", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            LiquidButton(
+                onClick = {
+                    onSave(primary, secondary.filterNot { it == primary }.distinct())
+                    onDismiss()
+                },
+                backdrop = null,
+                height = 40.dp,
+                horizontalPadding = 18.dp,
+                tint = AccentColor
+            ) {
+                Text("保存并更新", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 470.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = itemTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2
+            )
+
+            Text(
+                text = "主要领域（单选 · 思维导图完整展开）",
+                style = MaterialTheme.typography.labelLarge,
+                color = Fg2Color
+            )
+            available.chunked(2).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { domain ->
+                        LiquidSelectionChip(
+                            label = resolveDomainDisplayName(domain.id, available),
                             selected = primary == domain.id,
                             onClick = {
                                 primary = domain.id
                                 secondary = secondary.filterNot { it == domain.id }
-                            }
-                        )
-                        Text(
-                            text = domain.name,
-                            modifier = Modifier.padding(top = 10.dp),
-                            style = MaterialTheme.typography.bodyMedium
+                            },
+                            accentColor = AccentColor,
+                            showCheckWhenSelected = true,
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(2.dp))
-                Text("次要领域（可多选）", style = MaterialTheme.typography.labelLarge)
-                available.filterNot { it.id == primary }.chunked(2).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { domain ->
-                            FilterChip(
-                                selected = domain.id in secondary,
-                                onClick = {
-                                    secondary = if (domain.id in secondary) {
-                                        secondary - domain.id
-                                    } else {
-                                        secondary + domain.id
-                                    }
-                                },
-                                label = { Text(domain.name, maxLines = 1) },
-                                modifier = Modifier.weight(1f),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AccentSoftColor
-                                )
-                            )
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "次要领域（可多选 · 显示引用关联）",
+                style = MaterialTheme.typography.labelLarge,
+                color = Fg2Color
+            )
+            available.filterNot { it.id == primary }.chunked(2).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { domain ->
+                        LiquidSelectionChip(
+                            label = resolveDomainDisplayName(domain.id, available),
+                            selected = domain.id in secondary,
+                            onClick = {
+                                secondary = if (domain.id in secondary) {
+                                    secondary - domain.id
+                                } else {
+                                    secondary + domain.id
+                                }
+                            },
+                            accentColor = SignalBlue,
+                            showCheckWhenSelected = true,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
-                Text(
-                    text = "知识库筛选仍会同时匹配主要和次要领域。",
-                    color = MutedColor,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(primary, secondary.filterNot { it == primary }.distinct())
-                    onDismiss()
-                }
-            ) {
-                Text("保存并更新 Markdown")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+
+            Text(
+                text = "保存后将同步更新本地 Markdown 与知识库领域标签。",
+                color = MutedColor,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
-    )
+    }
 }

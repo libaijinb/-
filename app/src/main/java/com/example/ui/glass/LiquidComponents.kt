@@ -56,7 +56,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -112,11 +114,14 @@ fun LiquidBottomTabs(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     accentColor: Color = SignalBlue,
+    externalPageFraction: (() -> Float)? = null,
+    isExternalScrollActive: (() -> Boolean)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val hwSupported = isLiquidGlassHardwareSupported()
+    val blurSupported = isBackdropBlurSupported()
+    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
-    if (!hwSupported || backdrop == null || !glassPrefs.enhancedRefraction) {
+    if (!blurSupported || backdrop == null || !glassPrefs.enhancedRefraction) {
         FallbackLiquidBottomTabs(
             selectedTabIndex = selectedTabIndex,
             tabsCount = tabsCount,
@@ -127,7 +132,7 @@ fun LiquidBottomTabs(
         return
     }
 
-    val containerColor = Color(0x7CF7FAFF)
+    val containerColor = Color(0xCCF7FAFF)
     val tabsBackdrop = rememberLayerBackdrop()
 
     BoxWithConstraints(
@@ -218,11 +223,11 @@ fun LiquidBottomTabs(
                     backdrop = backdrop,
                     shape = { CapsuleShape },
                     effects = {
-                        vibrancy()
-                        blur(12f.dp.toPx())
-                        lens(18f.dp.toPx(), 20f.dp.toPx())
+                        if (lensSupported) vibrancy()
+                        blur(glassPrefs.secondaryBlurDp(0.85f).coerceAtLeast(8f).dp.toPx())
+                        if (lensSupported) lens(14f.dp.toPx(), 18f.dp.toPx())
                     },
-                    highlight = { Highlight(width = 1.dp, blurRadius = 2.dp, alpha = 0.9f) },
+                    highlight = { Highlight(width = 0.65.dp, blurRadius = 0.4.dp, alpha = 0.70f) },
                     shadow = { Shadow(radius = 16.dp, color = Color(0xFF0F172A), alpha = 0.12f) },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
@@ -255,9 +260,9 @@ fun LiquidBottomTabs(
                         shape = { CapsuleShape },
                         effects = {
                             val progress = dampedDragAnimation.pressProgress
-                            vibrancy()
+                            if (lensSupported) vibrancy()
                             blur(8f.dp.toPx())
-                            lens(18f.dp.toPx() * progress, 20f.dp.toPx() * progress)
+                            if (lensSupported) lens(18f.dp.toPx() * progress, 20f.dp.toPx() * progress)
                         },
                         highlight = { Highlight.Default.copy(alpha = dampedDragAnimation.pressProgress) },
                         onDrawSurface = {
@@ -274,14 +279,23 @@ fun LiquidBottomTabs(
             )
         }
 
-        // 顶层可拖拽水滴光学透镜滑块
+        // 顶层可拖拽水滴光学透镜滑块（支持与 HorizontalPager 横滑手势 1:1 实时同步）
         Box(
             Modifier
                 .padding(horizontal = 4f.dp)
                 .graphicsLayer {
+                    val activeFraction = if (
+                        externalPageFraction != null &&
+                        isExternalScrollActive?.invoke() == true &&
+                        dampedDragAnimation.pressProgress < 0.05f
+                    ) {
+                        externalPageFraction().fastCoerceIn(0f, (tabsCount - 1).toFloat())
+                    } else {
+                        dampedDragAnimation.value
+                    }
                     translationX =
-                        if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
-                        else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
+                        if (isLtr) activeFraction * tabWidth + panelOffset
+                        else size.width - (activeFraction + 1f) * tabWidth + panelOffset
                 }
                 .then(interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier)
@@ -291,12 +305,16 @@ fun LiquidBottomTabs(
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
                         val base = 0.28f + 0.72f * progress
-                        lens(
-                            refractionHeight = 10f.dp.toPx() * base,
-                            refractionAmount = 14f.dp.toPx() * base,
-                            depthEffect = true,
-                            chromaticAberration = true
-                        )
+                        if (lensSupported) {
+                            lens(
+                                refractionHeight = 10f.dp.toPx() * base,
+                                refractionAmount = 14f.dp.toPx() * base,
+                                depthEffect = true,
+                                chromaticAberration = true
+                            )
+                        } else {
+                            blur(6f.dp.toPx())
+                        }
                     },
                     highlight = {
                         val progress = dampedDragAnimation.pressProgress
@@ -319,8 +337,8 @@ fun LiquidBottomTabs(
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
-                        drawRect(accentColor.copy(alpha = 0.14f * (1f - progress * 0.65f)))
-                        drawRect(Color.White.copy(alpha = 0.18f * (1f - progress * 0.75f)))
+                        drawRect(Color.White.copy(alpha = 0.42f * (1f - progress * 0.45f)))
+                        drawRect(accentColor.copy(alpha = 0.16f * (1f - progress * 0.50f)))
                     }
                 )
                 .height(54f.dp)
@@ -340,7 +358,7 @@ private fun FallbackLiquidBottomTabs(
     val selected = selectedTabIndex().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
     BoxWithConstraints(
         modifier = modifier
-            .frostedGlassFallback(cornerRadius = 999.dp, topAlpha = 0.72f, bottomAlpha = 0.56f)
+            .frostedGlassFallback(cornerRadius = 999.dp, topAlpha = 0.90f, bottomAlpha = 0.80f)
             .clip(CapsuleShape)
             .height(62.dp)
             .padding(4.dp),
@@ -397,41 +415,51 @@ fun RowScope.LiquidBottomTab(
 }
 
 /**
- * iOS 26 水滴按钮：带真实折射、按压高光与果冻形变（源自 Kyant0 LiquidButton 1.0.6）。
+ * iOS 26 水滴按钮：带真实折射、按压高光、果冻形变与触觉震动（源自 Kyant0 LiquidButton 1.0.6）。
+ * 无论硬件是否支持实时 Backdrop，均强制保留按压果冻缩放、跟手微移与光斑反馈。
  */
 @Composable
 fun LiquidButton(
     onClick: () -> Unit,
-    backdrop: Backdrop?,
+    backdrop: Backdrop? = LocalAmbientBackdrop.current,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isInteractive: Boolean = true,
     tint: Color = Color.Unspecified,
-    surfaceColor: Color = Color(0x66FFFFFF),
+    surfaceColor: Color = Color.Unspecified,
     height: Dp = 44.dp,
     horizontalPadding: Dp = 16.dp,
     content: @Composable RowScope.() -> Unit
 ) {
-    val hwSupported = isLiquidGlassHardwareSupported()
+    val blurSupported = isBackdropBlurSupported()
+    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
+    val haptic = LocalHapticFeedback.current
+    val effectiveBackdrop = backdrop ?: LocalAmbientBackdrop.current
     val animationScope = rememberCoroutineScope()
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
-    val useRealBackdrop = hwSupported && backdrop != null && glassPrefs.enhancedRefraction
+    val useRealBackdrop = blurSupported && effectiveBackdrop != null && glassPrefs.enhancedRefraction
+    val resolvedSurfaceColor = if (surfaceColor.isSpecified) {
+        surfaceColor
+    } else {
+        Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.46f))
+    }
 
     val shape = CapsuleShape
     val modifierChain = modifier
         .then(
-            if (useRealBackdrop && backdrop != null) {
+            if (useRealBackdrop && effectiveBackdrop != null) {
                 Modifier.drawBackdrop(
-                    backdrop = backdrop,
+                    backdrop = effectiveBackdrop,
                     shape = { shape },
                     effects = {
-                        vibrancy()
-                        blur(4f.dp.toPx())
-                        lens(10f.dp.toPx(), 20f.dp.toPx(), depthEffect = true)
+                        if (lensSupported) vibrancy()
+                        val blurPx = glassPrefs.secondaryBlurDp(0.50f).dp.toPx()
+                        if (blurPx > 0.5f) blur(blurPx)
+                        if (lensSupported) lens(5f.dp.toPx(), 10f.dp.toPx(), depthEffect = false)
                     },
-                    highlight = { Highlight(width = 1.dp, blurRadius = 2.dp, alpha = 0.88f) },
-                    shadow = { Shadow(radius = 10.dp, color = Color(0xFF0F172A), alpha = 0.10f) },
+                    highlight = { Highlight(width = 0.55.dp, blurRadius = 0.3.dp, alpha = 0.55f) },
+                    shadow = { Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.09f) },
                     layerBlock = if (isInteractive && enabled) {
                         {
                             val width = size.width.coerceAtLeast(1f)
@@ -450,24 +478,37 @@ fun LiquidButton(
                     } else null,
                     onDrawSurface = {
                         if (!enabled) {
-                            drawRect(Color(0xD8E2E8F0))
+                            drawRect(Color(0xFFE6EDF6))
                         } else if (tint.isSpecified) {
-                            drawRect(tint, blendMode = BlendMode.Hue)
-                            drawRect(tint.copy(alpha = 0.78f))
-                        } else if (surfaceColor.isSpecified) {
-                            drawRect(surfaceColor)
+                            if (lensSupported) drawRect(tint, blendMode = BlendMode.Hue)
+                            drawRect(tint.copy(alpha = 0.80f))
+                        } else {
+                            drawRect(resolvedSurfaceColor)
                         }
                     }
                 )
             } else {
-                Modifier.frostedGlassFallback(
-                    cornerRadius = 999.dp,
-                    tintOverride = when {
-                        !enabled -> Color(0xD8E2E8F0)
-                        tint.isSpecified -> tint.copy(alpha = 0.90f)
-                        else -> null
+                Modifier
+                    .graphicsLayer {
+                        if (isInteractive && enabled) {
+                            val progress = interactiveHighlight.pressProgress
+                            val s = lerp(1f, 1.045f, progress)
+                            scaleX = s
+                            scaleY = s
+                            val offset = interactiveHighlight.offset
+                            val maxOffset = size.minDimension.coerceAtLeast(1f)
+                            translationX = maxOffset * tanh(0.04f * offset.x / maxOffset)
+                            translationY = maxOffset * tanh(0.04f * offset.y / maxOffset)
+                        }
                     }
-                )
+                    .frostedGlassFallback(
+                        cornerRadius = 999.dp,
+                        tintOverride = when {
+                            !enabled -> Color(0xFFE6EDF6)
+                            tint.isSpecified -> tint.copy(alpha = 0.90f)
+                            else -> null
+                        }
+                    )
             }
         )
         .clip(shape)
@@ -476,10 +517,13 @@ fun LiquidButton(
             interactionSource = null,
             indication = if (isInteractive) null else LocalIndication.current,
             role = Role.Button,
-            onClick = onClick
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
         )
         .then(
-            if (isInteractive && enabled && useRealBackdrop) {
+            if (isInteractive && enabled) {
                 Modifier
                     .then(interactiveHighlight.modifier)
                     .then(interactiveHighlight.gestureModifier)
@@ -491,7 +535,7 @@ fun LiquidButton(
         .padding(horizontal = horizontalPadding)
 
     val contentTint = when {
-        !enabled -> Color(0xFF64748B)
+        !enabled -> Color(0xFF475569)
         tint.isSpecified -> Color.White
         else -> FgColor
     }
@@ -507,12 +551,12 @@ fun LiquidButton(
 }
 
 /**
- * 圆形液态玻璃悬浮水滴球（用于顶栏动作、底部右侧 `+` 捕捉球）。
+ * 圆形液态玻璃悬浮水滴球（用于顶栏动作、底部右侧 `+` 捕捉球、全二级页返回与菜单按钮）。
  */
 @Composable
 fun LiquidIconOrb(
     onClick: () -> Unit,
-    backdrop: Backdrop?,
+    backdrop: Backdrop? = LocalAmbientBackdrop.current,
     contentDescription: String,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
@@ -520,27 +564,31 @@ fun LiquidIconOrb(
     iconTint: Color = FgColor,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val hwSupported = isLiquidGlassHardwareSupported()
+    val blurSupported = isBackdropBlurSupported()
+    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
+    val haptic = LocalHapticFeedback.current
+    val effectiveBackdrop = backdrop ?: LocalAmbientBackdrop.current
     val animationScope = rememberCoroutineScope()
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
-    val useRealBackdrop = hwSupported && backdrop != null && glassPrefs.enhancedRefraction
+    val useRealBackdrop = blurSupported && effectiveBackdrop != null && glassPrefs.enhancedRefraction
 
     Box(
         modifier = modifier
             .size(size)
             .then(
-                if (useRealBackdrop && backdrop != null) {
+                if (useRealBackdrop && effectiveBackdrop != null) {
                     Modifier.drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = effectiveBackdrop,
                         shape = { CircleShape },
                         effects = {
-                            vibrancy()
-                            blur(6f.dp.toPx())
-                            lens(12f.dp.toPx(), 18f.dp.toPx(), depthEffect = true, chromaticAberration = true)
+                            if (lensSupported) vibrancy()
+                            val blurPx = glassPrefs.secondaryBlurDp(0.55f).dp.toPx()
+                            if (blurPx > 0.5f) blur(blurPx)
+                            if (lensSupported) lens(4f.dp.toPx(), 8f.dp.toPx(), depthEffect = false, chromaticAberration = false)
                         },
-                        highlight = { Highlight(width = 1.dp, blurRadius = 2.dp, alpha = 0.92f) },
-                        shadow = { Shadow(radius = 12.dp, color = Color(0xFF0F172A), alpha = 0.14f) },
+                        highlight = { Highlight(width = 0.5.dp, blurRadius = 0.3.dp, alpha = 0.52f) },
+                        shadow = { Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.10f) },
                         layerBlock = {
                             val progress = interactiveHighlight.pressProgress
                             val s = lerp(1f, 1.08f, progress)
@@ -549,25 +597,38 @@ fun LiquidIconOrb(
                         },
                         onDrawSurface = {
                             if (tint.isSpecified) {
-                                drawRect(tint.copy(alpha = 0.78f))
+                                drawRect(tint.copy(alpha = 0.90f))
                             } else {
-                                drawRect(Color(0x88FFFFFF))
+                                drawRect(Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.44f)))
                             }
                         }
                     )
                 } else {
-                    Modifier.frostedGlassFallback(
-                        cornerRadius = 999.dp,
-                        tintOverride = if (tint.isSpecified) tint.copy(alpha = 0.88f) else null
-                    )
+                    Modifier
+                        .graphicsLayer {
+                            val progress = interactiveHighlight.pressProgress
+                            val s = lerp(1f, 1.07f, progress)
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .frostedGlassFallback(
+                            cornerRadius = 999.dp,
+                            tintOverride = if (tint.isSpecified) tint.copy(alpha = 0.96f) else null
+                        )
                 }
             )
             .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .then(
-                if (useRealBackdrop) Modifier.then(interactiveHighlight.modifier).then(interactiveHighlight.gestureModifier)
-                else Modifier
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
+            .then(interactiveHighlight.modifier)
+            .then(interactiveHighlight.gestureModifier)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center
     ) {
@@ -589,6 +650,7 @@ fun LiquidToggle(
     contentDescription: String = ""
 ) {
     val hwSupported = isLiquidGlassHardwareSupported()
+    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
     val accentColor = AccentColor
     val trackColor = Color(0xFF64748B).copy(alpha = 0.24f)
@@ -709,8 +771,11 @@ fun LiquidToggle(
                     shape = { CapsuleShape },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
-                        blur(8f.dp.toPx() * (1f - progress))
-                        lens(5f.dp.toPx() * progress, 10f.dp.toPx() * progress, chromaticAberration = true)
+                        val blurPx = 8f.dp.toPx() * (1f - progress)
+                        if (blurPx > 0.5f) blur(blurPx)
+                        if (lensSupported) {
+                            lens(5f.dp.toPx() * progress, 10f.dp.toPx() * progress, chromaticAberration = true)
+                        }
                     },
                     highlight = {
                         val progress = dampedDragAnimation.pressProgress
@@ -746,16 +811,28 @@ fun LiquidToggle(
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 24.dp,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(cornerRadius),
     padding: PaddingValues = PaddingValues(0.dp),
-    tintColor: Color = Color(0x88FFFFFF),
+    tintColor: Color = Color.Unspecified,
     enableLiveRefraction: Boolean = true,
     backdrop: Backdrop? = LocalAmbientBackdrop.current,
+    blurRadius: Dp = Dp.Unspecified,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val hwSupported = isLiquidGlassHardwareSupported()
+    val blurSupported = isBackdropBlurSupported()
+    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
-    val useReal = hwSupported && enableLiveRefraction && glassPrefs.enhancedRefraction && backdrop != null
-    val shape = RoundedCornerShape(cornerRadius)
+    val useReal = blurSupported && enableLiveRefraction && glassPrefs.enhancedRefraction && backdrop != null
+    val resolvedTint = if (tintColor.isSpecified) {
+        tintColor
+    } else {
+        Color.White.copy(alpha = glassPrefs.cardSurfaceAlpha())
+    }
+    val resolvedBlurDp = if (blurRadius != Dp.Unspecified) {
+        blurRadius
+    } else {
+        glassPrefs.secondaryBlurDp(0.75f).dp
+    }
 
     Box(
         modifier = modifier
@@ -765,18 +842,19 @@ fun LiquidGlassSurface(
                         backdrop = backdrop,
                         shape = { shape },
                         effects = {
-                            vibrancy()
-                            blur(10f.dp.toPx())
-                            lens(6f.dp.toPx(), 10f.dp.toPx())
+                            if (lensSupported) vibrancy()
+                            val blurPx = resolvedBlurDp.toPx()
+                            if (blurPx > 0.5f) blur(blurPx)
+                            if (lensSupported) lens(6f.dp.toPx(), 11f.dp.toPx(), depthEffect = false)
                         },
-                        highlight = { Highlight(width = 1.dp, blurRadius = 2.dp, alpha = 0.85f) },
-                        shadow = { Shadow(radius = 14.dp, color = Color(0xFF0F172A), alpha = 0.07f) },
+                        highlight = { Highlight(width = 0.65.dp, blurRadius = 0.4.dp, alpha = 0.62f) },
+                        shadow = { Shadow(radius = 12.dp, color = Color(0xFF0F172A), alpha = 0.08f) },
                         onDrawSurface = {
-                            drawRect(tintColor)
+                            drawRect(resolvedTint)
                         }
                     )
                 } else {
-                    Modifier.frostedGlassFallback(cornerRadius = cornerRadius, tintOverride = tintColor)
+                    Modifier.frostedGlassFallback(cornerRadius = cornerRadius, tintOverride = resolvedTint)
                 }
             )
             .clip(shape)
@@ -807,14 +885,14 @@ internal fun Modifier.frostedGlassFallback(
     }
     val rimBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.94f),
-            Color.White.copy(alpha = 0.45f),
-            Color(0x3894A3B8)
+            Color.White.copy(alpha = 0.58f),
+            Color.White.copy(alpha = 0.28f),
+            Color(0x2894A3B8)
         ),
         start = Offset.Zero,
         end = Offset(size.width, size.height)
     )
-    val strokePx = 1.dp.toPx()
+    val strokePx = 0.6.dp.toPx()
     val shadowOffsetY = 3.dp.toPx()
 
     onDrawWithContent {

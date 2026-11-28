@@ -13,6 +13,10 @@ import com.example.util.DocumentParser
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import com.example.ui.mindmap.MindNode
+import com.example.ui.mindmap.MindNodeKind
+import com.example.ui.mindmap.buildVaultMindTree
+import com.example.ui.theme.AccentColor
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -189,6 +193,43 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _vaultMarkdownFiles = MutableStateFlow<List<VaultMarkdownFile>>(emptyList())
     val vaultMarkdownFiles: StateFlow<List<VaultMarkdownFile>> = _vaultMarkdownFiles.asStateFlow()
+
+    // 后台线程预解析并常驻缓存知识库结构导图树，彻底消除点击「结构图」时主线程卡顿
+    val vaultMindTree: StateFlow<MindNode> = combine(
+        _vaultMarkdownFiles,
+        activeLifeDomains
+    ) { files, domains ->
+        if (files.isEmpty()) {
+            MindNode(
+                id = "vault-root",
+                title = "LifeOS",
+                subtitle = "0 篇笔记",
+                kind = MindNodeKind.ROOT,
+                accentColor = AccentColor
+            )
+        } else {
+            buildVaultMindTree(files, domains)
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = MindNode(
+                id = "vault-root",
+                title = "LifeOS",
+                subtitle = "加载中…",
+                kind = MindNodeKind.ROOT,
+                accentColor = AccentColor
+            )
+        )
+
+    private val _vaultMindExpandedIds = MutableStateFlow<List<String>?>(null)
+    val vaultMindExpandedIds: StateFlow<List<String>?> = _vaultMindExpandedIds.asStateFlow()
+
+    fun setVaultMindExpandedIds(ids: List<String>) {
+        _vaultMindExpandedIds.value = ids
+    }
 
     private val _vaultMessage = MutableStateFlow<String?>(null)
     val vaultMessage: StateFlow<String?> = _vaultMessage.asStateFlow()

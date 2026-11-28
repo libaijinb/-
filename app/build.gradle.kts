@@ -127,4 +127,6 @@ dependencies {
   "ksp"(libs.moshi.kotlin.codegen)
   implementation(libs.pdfbox.android)
   implementation(libs.kyant.backdrop)
+  implementation(libs.mikepenz.markdown.renderer)
+  implementation(libs.mikepenz.markdown.renderer.m3)
 }

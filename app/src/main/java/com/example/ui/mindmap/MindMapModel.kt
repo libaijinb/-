@@ -13,7 +13,9 @@ import com.example.data.MarkdownMindNodeType
 import com.example.data.MarkdownNodeEditRef
 import com.example.data.VaultMarkdownFile
 import com.example.data.domainSelection
+import com.example.ui.components.displayCognitiveLevel
 import com.example.ui.components.resolveDomainDisplayName
+import com.example.ui.components.sanitizeDocumentTitle
 import com.example.ui.theme.AccentColor
 import com.example.ui.theme.Fg2Color
 import com.example.ui.theme.MutedColor
@@ -67,10 +69,10 @@ fun buildTodayMindTree(
             task.primaryDomainId.ifBlank { task.domains.substringBefore(',') },
             activeDomains
         )
-        val sourceTitle = documentsById[task.linkedDocId]?.title
+        val sourceTitle = documentsById[task.linkedDocId]?.let { sanitizeDocumentTitle(it.title, it.content) }
         val meta = listOfNotNull(
             domainLabel,
-            "${task.estimatedMinutes}min",
+            "${task.estimatedMinutes} 分钟",
             sourceTitle
         ).joinToString(" · ")
         MindNode(
@@ -109,9 +111,9 @@ fun buildTodayMindTree(
             insight.primaryDomainId.ifBlank { insight.domains.substringBefore(',') },
             activeDomains
         )
-        val sourceTitle = documentsById[insight.documentId]?.title
+        val sourceTitle = documentsById[insight.documentId]?.let { sanitizeDocumentTitle(it.title, it.content) }
         val meta = listOfNotNull(
-            insight.cognitiveLevel.ifBlank { null },
+            displayCognitiveLevel(insight.cognitiveLevel).takeIf { insight.cognitiveLevel.isNotBlank() },
             domainLabel,
             sourceTitle
         ).joinToString(" · ")
@@ -204,6 +206,9 @@ fun buildVaultMindTree(
             else -> "Markdown"
         }
 
+        val cleanFileTitle = sanitizeDocumentTitle(fileNode.title, source.content)
+        val cleanFileNode = if (cleanFileTitle == fileNode.title) fileNode else fileNode.copy(title = cleanFileTitle)
+
         fun add(domainId: String, node: MarkdownMindNode) {
             buckets.getOrPut(year) { linkedMapOf() }
                 .getOrPut(month) { linkedMapOf() }
@@ -211,14 +216,14 @@ fun buildVaultMindTree(
                 .getOrPut(type) { mutableListOf() }
                 .add(node)
         }
-        add(selection.primaryId, fileNode)
+        add(selection.primaryId, cleanFileNode)
         selection.secondaryIds.forEach { secId ->
             val name = resolveDomainDisplayName(secId, domains)
             add(
                 secId,
-                fileNode.copy(
+                cleanFileNode.copy(
                     id = "secondary:$path:$secId",
-                    title = "${fileNode.title} ↗ $name",
+                    title = "${cleanFileNode.title} ↗ $name",
                     children = emptyList()
                 )
             )

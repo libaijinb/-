@@ -34,20 +34,44 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    enableHighRefreshRate()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      enableHighRefreshRate()
+    }
+  }
+
   private fun enableHighRefreshRate() {
     try {
       @Suppress("DEPRECATION")
-      val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         this.display ?: window.windowManager.defaultDisplay
       } else {
         window.windowManager.defaultDisplay
+      } ?: return
+      val currentMode = activeDisplay.mode
+      val modes = activeDisplay.supportedModes
+      val sameResolutionModes = modes.filter {
+        it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight
       }
-      val modes = display?.supportedModes
-      val maxMode = modes?.maxByOrNull { it.refreshRate }
+      val maxMode = (sameResolutionModes.ifEmpty { modes.toList() }).maxByOrNull { it.refreshRate }
       if (maxMode != null) {
         val params = window.attributes
-        params.preferredDisplayModeId = maxMode.modeId
-        window.attributes = params
+        if (params.preferredDisplayModeId != maxMode.modeId || params.preferredRefreshRate != maxMode.refreshRate) {
+          params.preferredDisplayModeId = maxMode.modeId
+          params.preferredRefreshRate = maxMode.refreshRate
+          window.attributes = params
+        }
+      }
+      if (Build.VERSION.SDK_INT >= 35) {
+        runCatching {
+          window.isFrameRatePowerSavingsBalanced = false
+        }
       }
     } catch (e: Exception) {
       e.printStackTrace()

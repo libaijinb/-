@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.glass.LocalGlassPrefs
 import com.example.ui.glass.isLiquidGlassHardwareSupported
+import com.example.ui.glass.isLiquidLensSupported
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -72,26 +73,26 @@ fun liquidGlassSpecFor(tier: LiquidGlassTier): LiquidGlassSpec = when (tier) {
         useRealRefraction = true
     )
     LiquidGlassTier.Card -> LiquidGlassSpec(
-        tintColor = Color(0x94FFFFFF),
-        fallbackFillTop = Color(0xBDFFFFFF),
-        fallbackFillBottom = Color(0x90EEF5FD),
-        highlightAlpha = 0.90f,
-        blurDp = 10.dp,
+        tintColor = Color(0xA6FFFFFF),
+        fallbackFillTop = Color(0xCCFFFFFF),
+        fallbackFillBottom = Color(0xA6F0F6FE),
+        highlightAlpha = 0.96f,
+        blurDp = 12.dp,
         refractionHeightDp = 6.dp,
         refractionAmountDp = 10.dp,
-        shadowAlpha = 0.08f,
-        shadowRadiusDp = 14.dp,
+        shadowAlpha = 0.06f,
+        shadowRadiusDp = 16.dp,
         useRealRefraction = false
     )
     LiquidGlassTier.Pill -> LiquidGlassSpec(
-        tintColor = Color(0x88FFFFFF),
-        fallbackFillTop = Color(0xC8FFFFFF),
-        fallbackFillBottom = Color(0x9CEEF5FD),
-        highlightAlpha = 0.92f,
-        blurDp = 6.dp,
+        tintColor = Color(0x98FFFFFF),
+        fallbackFillTop = Color(0xD4FFFFFF),
+        fallbackFillBottom = Color(0xB0F0F6FE),
+        highlightAlpha = 0.96f,
+        blurDp = 8.dp,
         refractionHeightDp = 10.dp,
         refractionAmountDp = 16.dp,
-        shadowAlpha = 0.10f,
+        shadowAlpha = 0.08f,
         shadowRadiusDp = 12.dp,
         useRealRefraction = true
     )
@@ -118,6 +119,7 @@ fun Modifier.liquidGlass(
 ): Modifier = composed {
     val spec = liquidGlassSpecFor(tier)
     val hwSupported = isLiquidGlassHardwareSupported()
+    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
     val resolvedBackdrop = backdrop ?: if (tier == LiquidGlassTier.FloatingDock) {
         LocalContentBackdrop.current ?: LocalAmbientBackdrop.current
@@ -136,25 +138,25 @@ fun Modifier.liquidGlass(
             backdrop = resolvedBackdrop,
             shape = { shape },
             effects = {
-                vibrancy()
+                if (lensSupported) vibrancy()
                 val blurPx = spec.blurDp.toPx()
-                if (blurPx > 0f) blur(radius = blurPx)
+                if (blurPx > 0.5f) blur(radius = blurPx)
                 val rh = spec.refractionHeightDp.toPx()
                 val ra = spec.refractionAmountDp.toPx()
-                if (rh > 0f && ra > 0f) {
+                if (lensSupported && rh > 0f && ra > 0f) {
                     lens(
-                        refractionHeight = rh,
-                        refractionAmount = ra,
-                        depthEffect = true,
+                        refractionHeight = rh.coerceAtMost(8.dp.toPx()),
+                        refractionAmount = ra.coerceAtMost(14.dp.toPx()),
+                        depthEffect = (tier == LiquidGlassTier.FloatingDock),
                         chromaticAberration = (tier == LiquidGlassTier.FloatingDock)
                     )
                 }
             },
             highlight = {
                 Highlight(
-                    width = 1.dp,
-                    blurRadius = 2.dp,
-                    alpha = spec.highlightAlpha
+                    width = 0.65.dp,
+                    blurRadius = 0.4.dp,
+                    alpha = (spec.highlightAlpha * 0.68f).coerceIn(0.35f, 0.70f)
                 )
             },
             shadow = {
@@ -212,7 +214,7 @@ private fun Modifier.liquidGlassFallback(
             end = Offset(size.width, size.height)
         )
     }
-    val strokePx = 1.dp.toPx()
+    val strokePx = 0.6.dp.toPx()
     val shadowOffsetY = 3.dp.toPx()
 
     onDrawWithContent {

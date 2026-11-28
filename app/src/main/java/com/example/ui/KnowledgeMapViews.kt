@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -42,9 +43,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,8 +110,12 @@ import com.example.data.MarkdownNodeEditRef
 import com.example.data.domainSelection
 import com.example.data.toDomainIdList
 import com.example.ui.components.LocalActiveDomains
+import com.example.ui.components.displayCognitiveLevel
+import com.example.ui.components.sanitizeDocumentTitle
+import com.example.ui.glass.CapsuleShape
+import com.example.ui.glass.LiquidBottomSheet
 import com.example.ui.glass.LiquidButton
-import com.example.ui.glass.LiquidDialogShell
+import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidTextField
 import com.example.ui.mindmap.FullLiquidMindMapScreen
 import com.example.ui.mindmap.TodayMindMapPreviewCard
@@ -129,9 +132,7 @@ import com.example.ui.theme.SignalBlue
 import com.example.ui.theme.SurfaceColor
 import com.example.ui.theme.LiquidGlassTier
 import com.example.ui.theme.MapGlass
-import com.example.ui.theme.TactileSurfaceState
 import com.example.ui.theme.liquidGlass
-import com.example.ui.theme.tactileBevel
 import com.example.ui.theme.WarmHighlight
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -222,10 +223,7 @@ fun StructuredMindMapScreen(
     onDocClick: (DocumentEntity) -> Unit
 ) {
     val markdownFiles by viewModel.vaultMarkdownFiles.collectAsStateWithLifecycle()
-    val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
-    val vaultTree = remember(markdownFiles, activeDomains) {
-        buildVaultMindTree(markdownFiles, activeDomains)
-    }
+    val vaultTree by viewModel.vaultMindTree.collectAsStateWithLifecycle()
     var editingTarget by remember { mutableStateOf<Pair<MarkdownNodeEditRef, String>?>(null) }
 
     if (markdownFiles.isEmpty()) {
@@ -715,14 +713,14 @@ private fun MapCanvasShell(
     Box(Modifier.fillMaxSize().clipToBounds().background(BgColor)) {
         content()
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(
-                modifier = Modifier.tactileBevel(TactileSurfaceState.Raised, 7.dp),
-                color = MapGlass,
-                shape = RoundedCornerShape(7.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule)
+            LiquidGlassSurface(
+                cornerRadius = 20.dp,
+                padding = PaddingValues(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                tintColor = Color(0xCCFFFFFF),
+                enableLiveRefraction = true
             ) {
                 Row(
-                    Modifier.fillMaxWidth().height(if (compactControls) 48.dp else 56.dp).padding(start = 12.dp),
+                    Modifier.fillMaxWidth().heightIn(min = if (compactControls) 40.dp else 46.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -733,15 +731,15 @@ private fun MapCanvasShell(
                         TextButton(onClick = onViewAction) { Text(viewActionLabel) }
                     }
                     if (!compactControls) {
-                        IconButton(onClick = onZoomOut, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = onZoomOut, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.Default.Remove, contentDescription = "缩小")
                         }
                         Text("${(scale * 100).roundToInt()}%", color = MutedColor, style = MaterialTheme.typography.labelSmall)
-                        IconButton(onClick = onZoomIn, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = onZoomIn, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.Default.Add, contentDescription = "放大")
                         }
                     }
-                    IconButton(onClick = onFit, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = onFit, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.CenterFocusStrong, contentDescription = "适配屏幕")
                     }
                 }
@@ -749,17 +747,18 @@ private fun MapCanvasShell(
             if (legend) RelationLegend()
         }
         if (selectedTitle != null) {
-            Surface(
+            LiquidGlassSurface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(10.dp)
+                    .padding(12.dp)
                     .testTag("map_selected_node"),
-                color = MapGlass,
-                shape = RoundedCornerShape(7.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderRule)
+                cornerRadius = 22.dp,
+                padding = PaddingValues(14.dp),
+                tintColor = Color(0xFFF7FAFF),
+                enableLiveRefraction = false
             ) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(selectedTitle, color = FgColor, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!selectedMeta.isNullOrBlank()) Text(selectedMeta, color = MutedColor, style = MaterialTheme.typography.bodySmall)
@@ -784,6 +783,7 @@ fun TodayMindMap(
     onToggleHabitId: (Int) -> Unit = {},
     onOpenFullscreen: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    transparentCanvasBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val activeDomains = LocalActiveDomains.current
@@ -799,6 +799,7 @@ fun TodayMindMap(
             onToggleTaskId = onToggleTaskId,
             onToggleHabitId = onToggleHabitId,
             applyStatusBarPadding = false,
+            transparentCanvasBackground = transparentCanvasBackground,
             canvasTestTag = "today_mind_map",
             modifier = modifier
         )
@@ -855,23 +856,22 @@ private fun EditKnowledgeNodeDialog(
     onSave: (String) -> Unit
 ) {
     var value by remember(initialValue) { mutableStateOf(initialValue) }
-    LiquidDialogShell(
+    LiquidBottomSheet(
         onDismissRequest = onDismiss,
         title = "编辑节点",
         subtitle = "修改思维导图节点文本内容",
         footer = {
-            LiquidButton(onClick = onDismiss, backdrop = null, height = 38.dp, horizontalPadding = 16.dp) {
-                Text("取消", fontSize = 12.5.sp)
+            LiquidButton(onClick = onDismiss, height = 40.dp, horizontalPadding = 18.dp) {
+                Text("取消", fontSize = 13.sp)
             }
             LiquidButton(
                 onClick = { onSave(value) },
-                backdrop = null,
-                height = 38.dp,
-                horizontalPadding = 16.dp,
+                height = 40.dp,
+                horizontalPadding = 20.dp,
                 tint = AccentColor,
                 enabled = value.isNotBlank()
             ) {
-                Text("保存", fontSize = 12.5.sp, color = Color.White)
+                Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             }
         }
     ) {
@@ -890,14 +890,19 @@ private fun EditKnowledgeNodeDialog(
 
 @Composable
 private fun RelationLegend() {
-    Surface(color = SurfaceColor.copy(alpha = 0.94f), shape = RoundedCornerShape(6.dp)) {
+    LiquidGlassSurface(
+        cornerRadius = 18.dp,
+        padding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+        tintColor = Color(0xBCFFFFFF),
+        enableLiveRefraction = true
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             listOf("来源于", "支持", "实践", "关联", "反思于").forEach { relation ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).background(relationColor(relation), RoundedCornerShape(2.dp)))
+                    Box(Modifier.size(7.dp).background(relationColor(relation), CapsuleShape))
                     Spacer(Modifier.width(4.dp))
                     Text(relation, color = Fg2Color, style = MaterialTheme.typography.labelSmall)
                 }
@@ -926,10 +931,10 @@ private fun buildKnowledgeRecords(
     habits: List<HabitEntity>
 ): List<KnowledgeRecord> = buildList {
     documents.forEach { doc ->
-        add(KnowledgeRecord("document:${doc.id}", doc.id, doc.title, primaryDomain(doc.domains), displayLevel(doc.cognitiveLevel), KnowledgeNodeKind.DOCUMENT, doc))
+        add(KnowledgeRecord("document:${doc.id}", doc.id, sanitizeDocumentTitle(doc.title, doc.content), primaryDomain(doc.domains), displayCognitiveLevel(doc.cognitiveLevel), KnowledgeNodeKind.DOCUMENT, doc))
     }
     insights.forEach { insight ->
-        add(KnowledgeRecord("insight:${insight.id}", insight.id, insight.content, primaryDomain(insight.domains), displayLevel(insight.cognitiveLevel), KnowledgeNodeKind.INSIGHT, documents.firstOrNull { it.id == insight.documentId }))
+        add(KnowledgeRecord("insight:${insight.id}", insight.id, insight.content, primaryDomain(insight.domains), displayCognitiveLevel(insight.cognitiveLevel), KnowledgeNodeKind.INSIGHT, documents.firstOrNull { it.id == insight.documentId }))
     }
     tasks.filterNot { it.isCompleted }.forEach { task ->
         add(KnowledgeRecord("task:${task.id}", task.id, task.title, primaryDomain(task.domains), "行动", KnowledgeNodeKind.ACTION, documents.firstOrNull { it.id == task.linkedDocId }))
@@ -1160,16 +1165,6 @@ private fun primaryDomain(domains: String): String = domains
     .map { it.trim() }
     .firstOrNull { it.isNotBlank() }
     ?: "未分类"
-
-private fun displayLevel(level: String): String = when (level.uppercase()) {
-    "FACT" -> "事实"
-    "INSIGHT" -> "认知"
-    "PRINCIPLE" -> "原则"
-    "MODEL" -> "模型"
-    "ACTION" -> "行动"
-    "HABIT" -> "习惯"
-    else -> level.ifBlank { "原始记录" }
-}
 
 private fun nodeColor(kind: KnowledgeNodeKind): Color = when (kind) {
     KnowledgeNodeKind.ROOT -> AccentColor

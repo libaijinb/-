@@ -1,39 +1,25 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,22 +33,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.LifeDomainDefaults
 import com.example.data.LifeDomainEntity
 import com.example.ui.glass.CapsuleShape
+import com.example.ui.glass.LiquidBottomSheet
 import com.example.ui.glass.LiquidButton
-import com.example.ui.glass.LiquidGlassSurface
-import com.example.ui.glass.LiquidIconOrb
 import com.example.ui.glass.LiquidSegmentedControl
+import com.example.ui.glass.LiquidSelectionChip
+import com.example.ui.glass.LiquidTextField
 import com.example.ui.theme.AccentColor
-import com.example.ui.theme.AccentSoftColor
 import com.example.ui.theme.Fg2Color
-import com.example.ui.theme.FgColor
-import com.example.ui.theme.LocalAmbientBackdrop
-import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SignalBlue
 import com.example.ui.theme.WarmHighlight
 
@@ -72,7 +54,7 @@ enum class QuickCaptureMode(val label: String) {
     HABIT("新建习惯")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickCaptureSheet(
     initialMode: QuickCaptureMode = QuickCaptureMode.FLASH_NOTE,
@@ -83,7 +65,6 @@ fun QuickCaptureSheet(
     onCreateHabit: (title: String, note: String, domainId: String) -> Unit,
     onImportDocument: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val availableDomains = remember(domains) {
         domains.filter { it.isActive }.ifEmpty { LifeDomainDefaults.domains }
     }
@@ -99,188 +80,31 @@ fun QuickCaptureSheet(
     }
     var minutes by rememberSaveable { mutableIntStateOf(15) }
     var dueOffsetDays by rememberSaveable { mutableIntStateOf(0) }
-    val backdrop = LocalAmbientBackdrop.current
+    var showNoteField by rememberSaveable { mutableStateOf(false) }
+    val domainOptions = remember(availableDomains) {
+        availableDomains.filterNot { it.id == LifeDomainDefaults.UNCATEGORIZED_ID }
+    }
 
-    ModalBottomSheet(
+    LiquidBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xF6F6FAFF),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        title = "快速捕捉",
+        subtitle = "记录灵感，或直接生成行动与习惯",
+        scrollable = true,
+        trailingAction = {
+            LiquidButton(
+                onClick = {
+                    onDismiss()
+                    onImportDocument()
+                },
+                height = 36.dp,
+                horizontalPadding = 12.dp,
+                surfaceColor = Color(0xCCFFFFFF)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("快速捕捉", style = MaterialTheme.typography.titleLarge, color = FgColor)
-                    Text("记录瞬间想法，或直接生成今日行动与习惯", style = MaterialTheme.typography.bodySmall, color = MutedColor)
-                }
-                LiquidButton(
-                    onClick = {
-                        onDismiss()
-                        onImportDocument()
-                    },
-                    backdrop = backdrop,
-                    height = 36.dp,
-                    horizontalPadding = 12.dp,
-                    surfaceColor = Color(0xB8FFFFFF)
-                ) {
-                    Icon(Icons.Default.UploadFile, contentDescription = null, tint = SignalBlue, modifier = Modifier.size(16.dp))
-                    Text("导入文档", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignalBlue)
-                }
-                LiquidIconOrb(
-                    onClick = onDismiss,
-                    backdrop = backdrop,
-                    contentDescription = "关闭快速捕捉",
-                    size = 36.dp
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(17.dp))
-                }
+                Icon(Icons.Default.UploadFile, contentDescription = null, tint = SignalBlue, modifier = Modifier.size(16.dp))
+                Text("导入文档", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = SignalBlue)
             }
-
-            // 模式切换胶囊（iOS 弹簧滑块）
-            LiquidSegmentedControl(
-                labels = QuickCaptureMode.entries.map { it.label },
-                icons = listOf(Icons.Default.AutoAwesome, Icons.Default.AddTask, Icons.Default.DoneAll),
-                selectedIndex = QuickCaptureMode.entries.indexOf(mode),
-                onSelected = { idx -> mode = QuickCaptureMode.entries[idx] }
-            )
-
-            val fieldColors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = AccentColor,
-                unfocusedBorderColor = Color(0x4094A3B8),
-                focusedContainerColor = Color(0xCCFFFFFF),
-                unfocusedContainerColor = Color(0xAAFFFFFF),
-                focusedTextColor = FgColor,
-                unfocusedTextColor = FgColor
-            )
-
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = {
-                    Text(
-                        when (mode) {
-                            QuickCaptureMode.FLASH_NOTE -> "此刻记下的一句话或真实经历"
-                            QuickCaptureMode.ACTION -> "行动标题（将直接加入今日工作区）"
-                            QuickCaptureMode.HABIT -> "每日微习惯标题"
-                        }
-                    )
-                },
-                placeholder = {
-                    Text(
-                        when (mode) {
-                            QuickCaptureMode.FLASH_NOTE -> "例如：今天开会发现先给结论再展开更省时间"
-                            QuickCaptureMode.ACTION -> "例如：花 15 分钟整理本周复盘要点"
-                            QuickCaptureMode.HABIT -> "例如：睡前阅读 10 页书"
-                        }
-                    )
-                },
-                minLines = if (mode == QuickCaptureMode.FLASH_NOTE) 3 else 1,
-                maxLines = if (mode == QuickCaptureMode.FLASH_NOTE) 6 else 2,
-                shape = RoundedCornerShape(18.dp),
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth().testTag("quick_capture_input")
-            )
-
-            if (mode != QuickCaptureMode.FLASH_NOTE) {
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("完成标准 / 备注（可选）") },
-                    minLines = 2,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text("所属领域", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Fg2Color)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    availableDomains.filterNot { it.id == LifeDomainDefaults.UNCATEGORIZED_ID }.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { domain ->
-                                val selected = domainId == domain.id
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(CapsuleShape)
-                                        .background(if (selected) AccentSoftColor else Color(0x99FFFFFF))
-                                        .clickable { domainId = domain.id }
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = resolveDomainDisplayName(domain.id, availableDomains),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) AccentColor else Fg2Color,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-
-            if (mode == QuickCaptureMode.ACTION) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("耗时", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Fg2Color)
-                    listOf(10, 15, 25, 45).forEach { mins ->
-                        val active = minutes == mins
-                        Box(
-                            modifier = Modifier
-                                .clip(CapsuleShape)
-                                .background(if (active) WarmHighlight.copy(alpha = 0.16f) else Color(0x99FFFFFF))
-                                .clickable { minutes = mins }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                "${mins}m",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) WarmHighlight else Fg2Color
-                            )
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    listOf(0 to "今天", 1 to "明天").forEach { (offset, label) ->
-                        val active = dueOffsetDays == offset
-                        Box(
-                            modifier = Modifier
-                                .clip(CapsuleShape)
-                                .background(if (active) AccentSoftColor else Color(0x99FFFFFF))
-                                .clickable { dueOffsetDays = offset }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                label,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) AccentColor else Fg2Color
-                            )
-                        }
-                    }
-                }
-            }
-
+        },
+        footer = {
             LiquidButton(
                 onClick = {
                     val trimmed = title.trim()
@@ -293,7 +117,6 @@ fun QuickCaptureSheet(
                         onDismiss()
                     }
                 },
-                backdrop = backdrop,
                 enabled = title.isNotBlank(),
                 tint = when (mode) {
                     QuickCaptureMode.FLASH_NOTE -> AccentColor
@@ -310,12 +133,128 @@ fun QuickCaptureSheet(
                         QuickCaptureMode.ACTION -> "创建并加入今日工作区"
                         QuickCaptureMode.HABIT -> "创建今日微习惯"
                     },
-                    fontSize = 14.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+    ) {
+        // 模式切换胶囊（iOS 弹簧滑块）
+        LiquidSegmentedControl(
+            labels = QuickCaptureMode.entries.map { it.label },
+            icons = listOf(Icons.Default.AutoAwesome, Icons.Default.AddTask, Icons.Default.DoneAll),
+            selectedIndex = QuickCaptureMode.entries.indexOf(mode),
+            onSelected = { idx -> mode = QuickCaptureMode.entries[idx] }
+        )
 
-            Spacer(Modifier.height(10.dp))
+        LiquidTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = when (mode) {
+                QuickCaptureMode.FLASH_NOTE -> "此刻记下的一句话或真实经历"
+                QuickCaptureMode.ACTION -> "行动标题（将直接加入今日工作区）"
+                QuickCaptureMode.HABIT -> "每日微习惯标题"
+            },
+            placeholder = when (mode) {
+                QuickCaptureMode.FLASH_NOTE -> "例如：今天开会发现先给结论再展开更省时间"
+                QuickCaptureMode.ACTION -> "例如：整理本周复盘要点"
+                QuickCaptureMode.HABIT -> "例如：睡前阅读 10 页书"
+            },
+            singleLine = mode != QuickCaptureMode.FLASH_NOTE,
+            minLines = if (mode == QuickCaptureMode.FLASH_NOTE) 3 else 1,
+            maxLines = if (mode == QuickCaptureMode.FLASH_NOTE) 6 else 2,
+            inputTestTag = "quick_capture_input",
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (mode != QuickCaptureMode.FLASH_NOTE) {
+            Row(
+                modifier = Modifier
+                    .clip(CapsuleShape)
+                    .clickable { showNoteField = !showNoteField }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    if (showNoteField) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = SignalBlue,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    if (showNoteField) "收起完成标准 / 备注" else "添加完成标准 / 备注（可选）",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SignalBlue
+                )
+            }
+
+            AnimatedVisibility(visible = showNoteField) {
+                LiquidTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = "完成标准 / 备注",
+                    placeholder = "定义做到什么程度算完成…",
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("所属领域", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Fg2Color)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    domainOptions.forEach { domain ->
+                        LiquidSelectionChip(
+                            label = resolveDomainDisplayName(domain.id, availableDomains),
+                            selected = domainId == domain.id,
+                            onClick = { domainId = domain.id },
+                            accentColor = SignalBlue
+                        )
+                    }
+                }
+            }
+        }
+
+        if (mode == QuickCaptureMode.ACTION) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("预计耗时", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Fg2Color)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(10, 15, 25, 45).forEach { mins ->
+                            LiquidSelectionChip(
+                                label = "$mins 分钟",
+                                selected = minutes == mins,
+                                onClick = { minutes = mins },
+                                accentColor = WarmHighlight
+                            )
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("安排日期", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Fg2Color)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "今天", 1 to "明天").forEach { (offset, label) ->
+                            LiquidSelectionChip(
+                                label = label,
+                                selected = dueOffsetDays == offset,
+                                onClick = { dueOffsetDays = offset },
+                                accentColor = AccentColor
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

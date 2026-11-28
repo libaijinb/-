@@ -46,3 +46,73 @@ fun resolveDomainDisplayName(
     }
     return DEFAULT_ZH_DOMAIN_NAMES[normalizedKey] ?: trimmed
 }
+
+private val HEX_HASH_TITLE_REGEX = Regex("^[a-fA-F0-9]{24,}$")
+
+/**
+ * 清洗笔记/文档展示标题：若原标题为空或为随机十六进制哈希（如历史测试导入文件），
+ * 自动提取正文首行标题或文本摘要，兜底返回「未命名笔记」，避免底层哈希直接暴露在界面上。
+ */
+fun sanitizeDocumentTitle(rawTitle: String, content: String = ""): String {
+    val trimmed = rawTitle.trim()
+    val withoutMdExt = if (trimmed.endsWith(".md", ignoreCase = true) && trimmed.length > 3) {
+        trimmed.dropLast(3).trim()
+    } else {
+        trimmed
+    }
+    if (withoutMdExt.isNotBlank() && !HEX_HASH_TITLE_REGEX.matches(withoutMdExt)) {
+        return withoutMdExt
+    }
+    val trimmedContent = content.trimStart()
+    val bodyWithoutFrontmatter = if (trimmedContent.startsWith("---")) {
+        val endIdx = trimmedContent.indexOf("\n---", startIndex = 3)
+        if (endIdx > 0) trimmedContent.substring(endIdx + 4) else trimmedContent
+    } else {
+        trimmedContent
+    }
+    val derived = bodyWithoutFrontmatter
+        .lineSequence()
+        .map { it.trim().removePrefix("#").trim() }
+        .firstOrNull { line ->
+            line.isNotBlank() &&
+                !line.startsWith("---") &&
+                !HEX_HASH_TITLE_REGEX.matches(line)
+        }
+    return when {
+        !derived.isNullOrBlank() -> if (derived.length > 32) derived.take(31) + "…" else derived
+        else -> "未命名笔记"
+    }
+}
+
+/**
+ * 统一映射认知层级枚举到简体中文展示标签。
+ */
+fun displayCognitiveLevel(level: String): String = when (level.trim().uppercase(Locale.ROOT)) {
+    "FACT" -> "事实"
+    "INSIGHT" -> "认知"
+    "PRINCIPLE" -> "原则"
+    "MODEL" -> "模型"
+    "ACTION" -> "行动"
+    "HABIT" -> "习惯"
+    else -> level.ifBlank { "认知" }
+}
+
+private val PATH_DATE_REGEX = Regex("(\\d{4})[/\\\\-](\\d{2})[/\\\\-](\\d{2})")
+
+/**
+ * 将底层文件系统路径转换为面向用户的日期与笔记类型副标题，隐藏技术路径细节。
+ */
+fun formatDocumentSubtitle(mdPath: String?, createdAt: Long, isFlashNote: Boolean): String {
+    val dateFromPath = mdPath?.let { path ->
+        PATH_DATE_REGEX.find(path)?.let { m ->
+            "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]}"
+        }
+    }
+    val dateLabel = dateFromPath ?: if (createdAt > 0L) {
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(java.util.Date(createdAt))
+    } else {
+        "最近记录"
+    }
+    val typeLabel = if (isFlashNote) "闪念" else "笔记"
+    return "$dateLabel · $typeLabel · 本地知识库"
+}

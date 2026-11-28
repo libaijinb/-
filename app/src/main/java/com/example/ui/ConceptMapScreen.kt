@@ -29,10 +29,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.example.ui.components.LocalActiveDomains
 import com.example.ui.components.resolveDomainDisplayName
+import com.example.ui.components.sanitizeDocumentTitle
+import com.example.ui.glass.LiquidBottomSheet
 import com.example.ui.glass.LiquidButton
-import com.example.ui.glass.LiquidDialogShell
 import com.example.ui.glass.LiquidGlassSurface
 import com.example.ui.glass.LiquidIconOrb
+import com.example.ui.glass.LocalGlassPrefs
 import com.example.ui.theme.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -163,7 +165,7 @@ fun ConceptMapScreen(
             list.add(
                 NodeState(
                     id = "doc_${doc.id}",
-                    title = doc.title,
+                    title = sanitizeDocumentTitle(doc.title, doc.content),
                     type = NodeType.DOCUMENT,
                     refDoc = doc,
                     x = (documentRadius * kotlin.math.cos(angle)).toFloat(),
@@ -294,19 +296,19 @@ fun ConceptMapScreen(
 
     fun fitGraphToViewport() {
         if (canvasSize.width == 0 || canvasSize.height == 0 || nodes.isEmpty()) return
-        // 标签位于圆点右侧，按扩展宽度计算边界防止裁切。
-        val minX = nodes.minOf { it.x - it.radius - 28f }
+        // 为右侧玻璃标签与左/右边缘保留充足安全间距，避免贴边裁切。
+        val minX = nodes.minOf { it.x - it.radius - 42f }
         val maxX = nodes.maxOf {
-            it.x + it.radius + if (it.type == NodeType.DOCUMENT) 240f else 190f
+            it.x + it.radius + if (it.type == NodeType.DOCUMENT) 310f else 240f
         }
-        val minY = nodes.minOf { it.y - 62f }
-        val maxY = nodes.maxOf { it.y + 62f }
+        val minY = nodes.minOf { it.y - 72f }
+        val maxY = nodes.maxOf { it.y + 72f }
         val graphWidth = (maxX - minX).coerceAtLeast(1f)
         val graphHeight = (maxY - minY).coerceAtLeast(1f)
-        val viewportLeft = 24f
-        val viewportTop = 64f
-        val availableWidth = (canvasSize.width - 48f).coerceAtLeast(1f)
-        val availableHeight = (canvasSize.height - 96f).coerceAtLeast(1f)
+        val viewportLeft = 36f
+        val viewportTop = 76f
+        val availableWidth = (canvasSize.width - 72f).coerceAtLeast(1f)
+        val availableHeight = (canvasSize.height - 120f).coerceAtLeast(1f)
         scale = minOf(
             availableWidth / graphWidth,
             availableHeight / graphHeight
@@ -330,7 +332,13 @@ fun ConceptMapScreen(
         hasCenteredInitialGraph = true
     }
 
-    LaunchedEffect(nodes, edges, canvasSize) {
+    val graphDensity = LocalDensity.current
+    val docMaxLabelWidthPx = with(graphDensity) { 148.dp.toPx() }.toInt().coerceAtLeast(220)
+    val nodeMaxLabelWidthPx = with(graphDensity) { 118.dp.toPx() }.toInt().coerceAtLeast(176)
+    val labelRepulsionW = with(graphDensity) { 164.dp.toPx() }
+    val labelRepulsionH = with(graphDensity) { 54.dp.toPx() }
+
+    LaunchedEffect(nodes, edges, canvasSize, labelRepulsionW, labelRepulsionH) {
         if (canvasSize.width == 0 || canvasSize.height == 0) return@LaunchedEffect
         
         while (true) {
@@ -342,7 +350,7 @@ fun ConceptMapScreen(
                         val dx = n2.x - n1.x
                         val dy = n2.y - n1.y
                         val dist = hypot(dx, dy)
-                        val minDist = n1.radius + n2.radius + 128f
+                        val minDist = n1.radius + n2.radius + labelRepulsionH * 1.15f
                         if (dist < minDist) {
                             val d = if (dist < 1f) 1f else dist
                             val force = (minDist - d) * 0.055f
@@ -354,11 +362,11 @@ fun ConceptMapScreen(
                             n2.vx += fx
                             n2.vy += fy
                         }
-                        // 对横向延伸的胶囊标签做垂直排斥，避免文字胶囊彼此重叠
+                        // 对横向延伸的胶囊标签做基于密度的垂直排斥，避免多行文字胶囊重叠
                         val absDx = kotlin.math.abs(dx)
                         val absDy = kotlin.math.abs(dy)
-                        if (absDx < 228f && absDy < 76f) {
-                            val verticalPush = (76f - absDy) * 0.045f * if (dy >= 0f) 1f else -1f
+                        if (absDx < labelRepulsionW && absDy < labelRepulsionH) {
+                            val verticalPush = (labelRepulsionH - absDy) * 0.065f * if (dy >= 0f) 1f else -1f
                             n1.vy -= verticalPush
                             n2.vy += verticalPush
                         }
@@ -542,23 +550,64 @@ fun ConceptMapScreen(
                 edges.forEach { edge ->
                     val start = Offset(edge.node1.x, edge.node1.y)
                     val end = Offset(edge.node2.x, edge.node2.y)
+                    val isInsightEdge = edge.node1.type == NodeType.INSIGHT_CARD || edge.node2.type == NodeType.INSIGHT_CARD
+                    val edgeHighlighted = selectedNode != null && (selectedNode!!.id == edge.node1.id || selectedNode!!.id == edge.node2.id)
                     if (edge.isManual) {
                         drawLine(
-                            color = AccentColor.copy(alpha = 0.8f),
+                            color = AccentColor.copy(alpha = 0.78f),
                             start = start,
                             end = end,
-                            strokeWidth = 1.8.dp.toPx() / scale.coerceAtLeast(0.5f),
+                            strokeWidth = 2.dp.toPx() / scale.coerceAtLeast(0.5f),
                             cap = StrokeCap.Round
                         )
                     } else {
-                        val isInsightEdge = edge.node1.type == NodeType.INSIGHT_CARD || edge.node2.type == NodeType.INSIGHT_CARD
                         drawLine(
-                            color = if (isInsightEdge) AccentColor.copy(alpha = 0.32f) else com.example.ui.theme.PrimaryColor.copy(alpha = 0.2f),
+                            color = when {
+                                edgeHighlighted -> SignalBlue.copy(alpha = 0.56f)
+                                isInsightEdge -> AccentColor.copy(alpha = 0.36f)
+                                else -> Color(0xFF94A3B8).copy(alpha = 0.34f)
+                            },
                             start = start,
                             end = end,
-                            strokeWidth = (if (isInsightEdge) 0.9.dp else 1.1.dp).toPx() / scale.coerceAtLeast(0.5f),
+                            strokeWidth = (if (edgeHighlighted) 1.5.dp else 1.05.dp).toPx() / scale.coerceAtLeast(0.5f),
                             cap = StrokeCap.Round,
-                            pathEffect = if (isInsightEdge) PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) else null
+                            pathEffect = if (isInsightEdge) PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) else null
+                        )
+                    }
+                    if (edge.isManual || edgeHighlighted) {
+                        val relationText = when {
+                            edge.isManual -> "双链"
+                            isInsightEdge -> "认知"
+                            else -> "归属"
+                        }
+                        val relLayout = textMeasurer.measure(
+                            text = AnnotatedString(relationText),
+                            style = TextStyle(
+                                color = if (edge.isManual) AccentColor else SignalBlue,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                        val mid = Offset((start.x + end.x) / 2f, (start.y + end.y) / 2f)
+                        val badgeW = relLayout.size.width + 10f
+                        val badgeH = relLayout.size.height + 6f
+                        val badgeTopLeft = Offset(mid.x - badgeW / 2f, mid.y - badgeH / 2f)
+                        drawRoundRect(
+                            color = Color(0xF2FFFFFF),
+                            topLeft = badgeTopLeft,
+                            size = Size(badgeW, badgeH),
+                            cornerRadius = CornerRadius(badgeH / 2f)
+                        )
+                        drawRoundRect(
+                            color = (if (edge.isManual) AccentColor else SignalBlue).copy(alpha = 0.32f),
+                            topLeft = badgeTopLeft,
+                            size = Size(badgeW, badgeH),
+                            cornerRadius = CornerRadius(badgeH / 2f),
+                            style = Stroke(width = 0.8f)
+                        )
+                        drawText(
+                            textLayoutResult = relLayout,
+                            topLeft = Offset(mid.x - relLayout.size.width / 2f, mid.y - relLayout.size.height / 2f)
                         )
                     }
                 }
@@ -572,33 +621,53 @@ fun ConceptMapScreen(
                         NodeType.INSIGHT_CARD -> AccentColor
                         NodeType.ACTION -> WarmHighlight
                         NodeType.HABIT -> EmeraldAccent
-                        NodeType.TAG -> Fg2Color
+                        NodeType.TAG -> Color(0xFF6366F1)
                     }
 
                     val dotRadius = when (n.type) {
-                        NodeType.DOCUMENT -> 15f
-                        NodeType.INSIGHT_CARD, NodeType.ACTION, NodeType.HABIT -> 11f
-                        NodeType.TAG -> 8f
+                        NodeType.DOCUMENT -> 20f
+                        NodeType.INSIGHT_CARD, NodeType.ACTION, NodeType.HABIT -> 14f
+                        NodeType.TAG -> 12f
                     }
-                    if (isSelected) {
-                        drawCircle(color = nodeColor.copy(alpha = 0.16f), radius = dotRadius + 14f, center = centerOffset)
-                        drawCircle(
-                            color = nodeColor.copy(alpha = 0.75f),
-                            radius = dotRadius + 8f,
-                            center = centerOffset,
-                            style = Stroke(width = 1.6.dp.toPx() / scale.coerceAtLeast(0.5f))
-                        )
-                    }
+                    // iOS 26 柔和径向光晕 + 磨砂玻璃圆球主体
+                    val haloRadius = if (isSelected) dotRadius * 2.15f else dotRadius * 1.65f
                     drawCircle(
-                        color = SurfaceColor,
-                        radius = dotRadius + 2f,
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                nodeColor.copy(alpha = if (isSelected) 0.28f else 0.14f),
+                                Color.Transparent
+                            ),
+                            center = centerOffset,
+                            radius = haloRadius
+                        ),
+                        radius = haloRadius,
                         center = centerOffset
                     )
-                    drawCircle(color = nodeColor, radius = dotRadius, center = centerOffset)
+                    drawCircle(
+                        color = Color(0xF0FFFFFF),
+                        radius = dotRadius,
+                        center = centerOffset
+                    )
+                    drawCircle(
+                        color = nodeColor.copy(alpha = if (isSelected) 0.26f else 0.16f),
+                        radius = dotRadius,
+                        center = centerOffset
+                    )
+                    drawCircle(
+                        color = if (isSelected) nodeColor else Color.White.copy(alpha = 0.96f),
+                        radius = dotRadius,
+                        center = centerOffset,
+                        style = Stroke(width = if (isSelected) 2.2f else 1.4f)
+                    )
+                    drawCircle(
+                        color = nodeColor,
+                        radius = dotRadius * 0.42f,
+                        center = centerOffset
+                    )
 
                     val textStyle = TextStyle(
                         color = com.example.ui.theme.FgColor,
-                        fontSize = if (n.type == NodeType.DOCUMENT) 10.sp else 9.5.sp,
+                        fontSize = if (n.type == NodeType.DOCUMENT) 10.5.sp else 9.5.sp,
                         fontWeight = if (n.type == NodeType.DOCUMENT) FontWeight.SemiBold else FontWeight.Medium
                     )
                     val textLayoutResult = textMeasurer.measure(
@@ -606,26 +675,26 @@ fun ConceptMapScreen(
                         style = textStyle,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        constraints = Constraints(maxWidth = if (n.type == NodeType.DOCUMENT) 220 else 176)
+                        constraints = Constraints(maxWidth = if (n.type == NodeType.DOCUMENT) docMaxLabelWidthPx else nodeMaxLabelWidthPx)
                     )
                     val labelTopLeft = Offset(
-                        n.x + dotRadius + 7f,
+                        n.x + dotRadius + 10f,
                         n.y - textLayoutResult.size.height / 2f
                     )
-                    val pillTopLeft = labelTopLeft - Offset(7f, 4f)
-                    val pillSize = Size(textLayoutResult.size.width + 14f, textLayoutResult.size.height + 8f)
+                    val pillTopLeft = labelTopLeft - Offset(9f, 5f)
+                    val pillSize = Size(textLayoutResult.size.width + 18f, textLayoutResult.size.height + 10f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = if (isSelected) 0.96f else 0.90f),
+                        color = Color.White.copy(alpha = if (isSelected) 0.96f else 0.88f),
                         topLeft = pillTopLeft,
                         size = pillSize,
-                        cornerRadius = CornerRadius(14f)
+                        cornerRadius = CornerRadius(16f)
                     )
                     drawRoundRect(
-                        color = if (isSelected) nodeColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.96f),
+                        color = if (isSelected) nodeColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.96f),
                         topLeft = pillTopLeft,
                         size = pillSize,
-                        cornerRadius = CornerRadius(14f),
-                        style = Stroke(width = if (isSelected) 1.6f else 1.2f)
+                        cornerRadius = CornerRadius(16f),
+                        style = Stroke(width = if (isSelected) 1.6f else 1.1f)
                     )
                     drawText(
                         textLayoutResult = textLayoutResult,
@@ -720,12 +789,12 @@ fun ConceptMapScreen(
         ) {
             selectedNode?.let { tagNode ->
                 val rawTagKey = tagNode.rawKey.ifBlank { tagNode.title }.lowercase()
+                val glassPrefs = LocalGlassPrefs.current
                 LiquidGlassSurface(
                     cornerRadius = 24.dp,
                     padding = PaddingValues(16.dp),
-                    tintColor = Color(0xF6F7FAFF),
-                    enableLiveRefraction = false,
-                    backdrop = backdrop,
+                    tintColor = Color(0xFFF7FAFF).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
+                    blurRadius = glassPrefs.secondaryBlurDp().dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -737,8 +806,7 @@ fun ConceptMapScreen(
                             }
                             LiquidIconOrb(
                                 onClick = { selectedNode = null },
-                                backdrop = null,
-                                contentDescription = "Close",
+                                contentDescription = "关闭",
                                 size = 30.dp,
                                 iconTint = com.example.ui.theme.MutedColor
                             ) {
@@ -785,7 +853,7 @@ fun ConceptMapScreen(
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Doc", tint = AccentColor, modifier = Modifier.size(12.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(text = doc.title, color = com.example.ui.theme.Fg2Color, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+                                        Text(text = sanitizeDocumentTitle(doc.title, doc.content), color = com.example.ui.theme.Fg2Color, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
                                     }
                                 }
                             }
@@ -806,12 +874,12 @@ fun ConceptMapScreen(
                 .testTag("relationship_selection")
         ) {
             selectedNode?.refDoc?.let { doc ->
+                val glassPrefs = LocalGlassPrefs.current
                 LiquidGlassSurface(
                     cornerRadius = 24.dp,
                     padding = PaddingValues(16.dp),
-                    tintColor = Color(0xF6F7FAFF),
-                    enableLiveRefraction = false,
-                    backdrop = backdrop,
+                    tintColor = Color(0xFFF7FAFF).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
+                    blurRadius = glassPrefs.secondaryBlurDp().dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -819,12 +887,11 @@ fun ConceptMapScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Doc", tint = AccentColor)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(text = doc.title, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(text = sanitizeDocumentTitle(doc.title, doc.content), fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = com.example.ui.theme.FgColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             LiquidIconOrb(
                                 onClick = { selectedNode = null },
-                                backdrop = null,
-                                contentDescription = "Close",
+                                contentDescription = "关闭",
                                 size = 30.dp,
                                 iconTint = com.example.ui.theme.MutedColor
                             ) {
@@ -891,31 +958,28 @@ fun ConceptMapScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             LiquidButton(
                                 onClick = { showAddLinkDialog = true },
-                                backdrop = null,
-                                height = 36.dp,
+                                height = 40.dp,
                                 tint = AccentColor,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.Link, contentDescription = "Add Link", modifier = Modifier.size(13.dp))
-                                Text(t("建立双链", "Link", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Link, contentDescription = "Add Link", modifier = Modifier.size(14.dp))
+                                Text(t("建立双链", "Link", viewModel), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             LiquidButton(
                                 onClick = { viewModel.selectCoachingDoc(doc); viewModel.selectTab(2); selectedNode = null },
-                                backdrop = null,
-                                height = 36.dp,
+                                height = 40.dp,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.School, contentDescription = "Coach", modifier = Modifier.size(13.dp), tint = SignalBlue)
-                                Text(t("导师训练", "Train", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.School, contentDescription = "Coach", modifier = Modifier.size(14.dp), tint = SignalBlue)
+                                Text(t("导师训练", "Train", viewModel), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             LiquidButton(
                                 onClick = { onDocClick(doc); selectedNode = null },
-                                backdrop = null,
-                                height = 36.dp,
+                                height = 40.dp,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.Visibility, contentDescription = "Details", modifier = Modifier.size(13.dp), tint = AccentColor)
-                                Text(t("详情", "Details", viewModel), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.Visibility, contentDescription = "Details", modifier = Modifier.size(14.dp), tint = AccentColor)
+                                Text(t("查看原文", "Read", viewModel), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -930,18 +994,17 @@ fun ConceptMapScreen(
             d.id != docId && !edges.any { e -> e.isManual && ((e.node1.refDoc?.id == docId && e.node2.refDoc?.id == d.id) || (e.node2.refDoc?.id == docId && e.node1.refDoc?.id == d.id)) }
         }
         
-        LiquidDialogShell(
+        LiquidBottomSheet(
             onDismissRequest = { showAddLinkDialog = false },
             title = t("建立双向链接", "Create Bidirectional Link", viewModel),
             subtitle = t("选择要建立关联的另一篇文档", "Select a document to link", viewModel),
             footer = {
                 LiquidButton(
                     onClick = { showAddLinkDialog = false },
-                    backdrop = null,
-                    height = 38.dp,
-                    horizontalPadding = 16.dp
+                    height = 40.dp,
+                    horizontalPadding = 18.dp
                 ) {
-                    Text(t("关闭", "Close", viewModel), fontSize = 12.5.sp)
+                    Text(t("关闭", "Close", viewModel), fontSize = 13.sp)
                 }
             }
         ) {
@@ -976,7 +1039,7 @@ fun ConceptMapScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = d.title,
+                                text = sanitizeDocumentTitle(d.title, d.content),
                                 color = com.example.ui.theme.FgColor,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Medium,

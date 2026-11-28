@@ -41,15 +41,23 @@ import kotlin.math.abs
 
 /**
  * Adapted from Kyant0/AndroidLiquidGlass catalog utilities (Apache-2.0).
- * Hardware AGSL lens/shader paths are gated on Android 13+ (API 33+) and excluded under Robolectric.
+ * Blur backdrop is supported from Android 12+ (API 31+); AGSL lens/vibrancy shaders require Android 13+ (API 33+).
  */
 @Composable
-fun isLiquidGlassHardwareSupported(): Boolean {
+fun isBackdropBlurSupported(): Boolean {
     val inInspection = LocalInspectionMode.current
     return !inInspection &&
         !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 }
+
+@Composable
+fun isLiquidLensSupported(): Boolean {
+    return isBackdropBlurSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+}
+
+@Composable
+fun isLiquidGlassHardwareSupported(): Boolean = isBackdropBlurSupported()
 
 fun isRuntimeShaderAvailable(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

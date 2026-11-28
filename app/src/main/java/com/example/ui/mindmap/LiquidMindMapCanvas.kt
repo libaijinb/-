@@ -33,11 +33,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.OpenInFull
@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,7 +109,9 @@ import com.example.ui.theme.LiquidAmbientBackground
 import com.example.ui.theme.LocalAmbientBackdrop
 import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SignalBlue
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import kotlin.math.min
@@ -137,9 +140,14 @@ fun LiquidMindMapCanvas(
     contentBottomInsetDp: Dp = 0.dp,
     canvasTestTag: String = "liquid_mind_map_canvas"
 ) {
+    val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val layout = remember(root, expandedIds, layoutMode, textMeasurer) {
+    // 缓存节点文本测量结果，避免展开/收起节点时重测整棵树的 TextLayoutResult
+    val measureCache = remember(textMeasurer, density) { HashMap<String, MeasuredNodeGeometry>(160) }
+    val layout = remember(root, expandedIds, layoutMode, textMeasurer, density) {
         MindMapLayoutEngine.layout(root, expandedIds, layoutMode) { node, depth ->
+            val cacheKey = "${node.id}|${node.kind}|${node.title}|${node.subtitle}|${node.isCompleted}|$depth|${node.children.isNotEmpty()}|${node.isCheckable}"
+            measureCache[cacheKey]?.let { return@layout it }
             val titleStyle = TextStyle(
                 color = if (node.isCompleted) MutedColor else FgColor,
                 fontSize = when {
@@ -155,7 +163,9 @@ fun LiquidMindMapCanvas(
                 textDecoration = if (node.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                 lineHeight = 19.sp
             )
-            val maxTextW = if (depth == 0) 150 else 280
+            val maxTextW = with(density) {
+                if (depth == 0) 96.dp.toPx() else 184.dp.toPx()
+            }.toInt().coerceAtLeast(120)
             val titleLayout = textMeasurer.measure(
                 text = AnnotatedString(node.title),
                 style = titleStyle,
@@ -179,12 +189,14 @@ fun LiquidMindMapCanvas(
             val width = (contentW + leftInset + rightInset).coerceAtLeast(if (depth == 0) 104f else 112f)
             val contentH = titleLayout.size.height + if (subtitleLayout != null) subtitleLayout.size.height + 4f else 0f
             val height = (contentH + 22f).coerceAtLeast(if (depth == 0) 64f else 46f)
-            MeasuredNodeGeometry(Size(width, height), titleLayout, subtitleLayout)
+            MeasuredNodeGeometry(Size(width, height), titleLayout, subtitleLayout).also {
+                if (measureCache.size > 600) measureCache.clear()
+                measureCache[cacheKey] = it
+            }
         }
     }
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    val density = LocalDensity.current
     val topInsetPx = with(density) { contentTopInsetDp.toPx() }
     val bottomInsetPx = with(density) { contentBottomInsetDp.toPx() }
     val panX = remember { Animatable(0f) }
@@ -192,12 +204,14 @@ fun LiquidMindMapCanvas(
     val zoom = remember { Animatable(1f) }
     val coroutineScope = rememberCoroutineScope()
     val decaySpec = remember { exponentialDecay<Float>(frictionMultiplier = 1.6f) }
-    var userInteracted by remember(root.id, layoutMode) { mutableStateOf(false) }
-    var hasFittedOnce by remember(root.id) { mutableStateOf(false) }
+    var hasFittedOnce by remember(root.id, layoutMode) { mutableStateOf(false) }
+    // 节点展开/收起锚点锁定：保持当前缩放倍率不变，仅平移以锁定被点击节点在屏幕原位
+    var pendingAnchor by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    val currentLayout by rememberUpdatedState(layout)
 
     fun computeFitTarget(): Triple<Float, Float, Float>? {
         if (viewportSize.width <= 0 || viewportSize.height <= 0) return null
-        val bounds = layout.contentBounds
+        val bounds = currentLayout.contentBounds
         val availW = (viewportSize.width - 44f).coerceAtLeast(1f)
         val availH = (viewportSize.height - topInsetPx - bottomInsetPx - 36f).coerceAtLeast(1f)
         val rawFit = min(availW / bounds.width.coerceAtLeast(1f), availH / bounds.height.coerceAtLeast(1f))
@@ -208,29 +222,47 @@ fun LiquidMindMapCanvas(
         return Triple(targetPanX, targetPanY, targetScale)
     }
 
-    LaunchedEffect(fitTrigger) {
-        if (fitTrigger > 0) userInteracted = false
+    // 仅在首次拿到有效视口或切换布局模式时自动适配一次，彻底不再监听 layout.contentBounds
+    LaunchedEffect(viewportSize, layoutMode, root.id) {
+        if (hasFittedOnce) return@LaunchedEffect
+        val fit = computeFitTarget() ?: return@LaunchedEffect
+        panX.snapTo(fit.first)
+        panY.snapTo(fit.second)
+        zoom.snapTo(fit.third)
+        hasFittedOnce = true
     }
 
-    LaunchedEffect(viewportSize, layout.contentBounds, layoutMode, root.id, fitTrigger, minFitScale) {
+    // 仅在用户主动点击「居中自适应」按钮时触发一次动画居中
+    LaunchedEffect(fitTrigger) {
+        if (fitTrigger <= 0) return@LaunchedEffect
+        pendingAnchor = null
         val fit = computeFitTarget() ?: return@LaunchedEffect
-        if (!userInteracted || fitTrigger > 0) {
-            if (!hasFittedOnce) {
-                panX.snapTo(fit.first)
-                panY.snapTo(fit.second)
-                zoom.snapTo(fit.third)
-                hasFittedOnce = true
-            } else {
-                val spec = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-                launch { panX.animateTo(fit.first, spec) }
-                launch { panY.animateTo(fit.second, spec) }
-                launch { zoom.animateTo(fit.third, spec) }
-            }
+        val spec = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+        launch { panX.animateTo(fit.first, spec) }
+        launch { panY.animateTo(fit.second, spec) }
+        launch { zoom.animateTo(fit.third, spec) }
+    }
+
+    // 展开/收起节点后：100% 保持当前 zoom 不变，仅微调 panX/panY 锁定被点击节点的屏幕坐标
+    LaunchedEffect(layout) {
+        val anchor = pendingAnchor ?: return@LaunchedEffect
+        val (anchorId, prevScreenCenter) = anchor
+        val updated = layout.nodes.firstOrNull { it.node.id == anchorId }
+        if (updated != null) {
+            val targetPanX = prevScreenCenter.x - updated.rect.center.x * zoom.value
+            val targetPanY = prevScreenCenter.y - updated.rect.center.y * zoom.value
+            val spec = spring<Float>(dampingRatio = 0.88f, stiffness = Spring.StiffnessMedium)
+            launch { panX.animateTo(targetPanX, spec) }
+            launch { panY.animateTo(targetPanY, spec) }
         }
+        pendingAnchor = null
     }
 
     val nodeById = remember(layout) { layout.nodes.associateBy { it.node.id } }
     val visibleNodesCount = remember { mutableStateOf(0) }
+    val currentOnToggleCheck by rememberUpdatedState(onToggleCheck)
+    val currentOnSelectNode by rememberUpdatedState(onSelectNode)
+    val currentOnToggleExpand by rememberUpdatedState(onToggleExpand)
 
     Canvas(
         modifier = modifier
@@ -238,7 +270,7 @@ fun LiquidMindMapCanvas(
             .clipToBounds()
             .testTag(canvasTestTag)
             .onSizeChanged { viewportSize = it }
-            .pointerInput(layout, interactivePanZoom, onToggleCheck, onSelectNode) {
+            .pointerInput(interactivePanZoom) {
                 val velocityTracker = VelocityTracker()
                 var lastTapTime = 0L
                 awaitEachGesture {
@@ -261,7 +293,7 @@ fun LiquidMindMapCanvas(
                         if (interactivePanZoom && pressed.size >= 2) {
                             multiTouch = true
                             moved = true
-                            userInteracted = true
+                            pendingAnchor = null
                             val centroid = event.calculateCentroid(useCurrent = true)
                             val pan = event.calculatePan()
                             val pinch = event.calculateZoom()
@@ -281,7 +313,7 @@ fun LiquidMindMapCanvas(
                             val dist = (change.position - downPos).getDistance()
                             if (dist > viewConfiguration.touchSlop) {
                                 moved = true
-                                if (interactivePanZoom) userInteracted = true
+                                pendingAnchor = null
                             }
                             if (interactivePanZoom && moved && !multiTouch) {
                                 val delta = change.position - change.previousPosition
@@ -306,7 +338,7 @@ fun LiquidMindMapCanvas(
                             (downPos.x - panX.value) / zoom.value,
                             (downPos.y - panY.value) / zoom.value
                         )
-                        val hit = layout.nodes.lastOrNull {
+                        val hit = currentLayout.nodes.lastOrNull {
                             val expandedRect = Rect(
                                 it.rect.left - 10f,
                                 it.rect.top - 10f,
@@ -318,19 +350,27 @@ fun LiquidMindMapCanvas(
                         if (hit != null) {
                             val clickedCheckZone = hit.node.isCheckable && worldPoint.x <= hit.rect.left + 44f
                             val clickedExpandZone = hit.hasChildren && worldPoint.x >= hit.rect.right - 44f
+                            val lockAndToggleExpand = {
+                                val screenCenter = Offset(
+                                    panX.value + hit.rect.center.x * zoom.value,
+                                    panY.value + hit.rect.center.y * zoom.value
+                                )
+                                pendingAnchor = hit.node.id to screenCenter
+                                currentOnToggleExpand(hit.node)
+                            }
                             when {
-                                clickedCheckZone && onToggleCheck != null -> onToggleCheck(hit.node)
-                                clickedExpandZone || (hit.hasChildren && hit.depth > 0 && onSelectNode == null) ->
-                                    onToggleExpand(hit.node)
+                                clickedCheckZone && currentOnToggleCheck != null -> currentOnToggleCheck?.invoke(hit.node)
+                                clickedExpandZone || (hit.hasChildren && hit.depth > 0 && currentOnSelectNode == null) ->
+                                    lockAndToggleExpand()
                                 else -> {
-                                    onSelectNode?.invoke(hit.node)
-                                    if (hit.hasChildren && onSelectNode != null && hit.depth > 0) {
-                                        onToggleExpand(hit.node)
+                                    currentOnSelectNode?.invoke(hit.node)
+                                    if (hit.hasChildren && currentOnSelectNode != null && hit.depth > 0) {
+                                        lockAndToggleExpand()
                                     }
                                 }
                             }
                         } else {
-                            onSelectNode?.invoke(null)
+                            currentOnSelectNode?.invoke(null)
                             if (interactivePanZoom && now - lastTapTime < 300L) {
                                 val fit = computeFitTarget()
                                 if (fit != null) {
@@ -687,10 +727,12 @@ fun FullLiquidMindMapScreen(
     onOpenDocumentId: ((Int) -> Unit)? = null,
     onEditNode: ((MindNode) -> Unit)? = null,
     applyStatusBarPadding: Boolean = false,
+    transparentCanvasBackground: Boolean = false,
     canvasTestTag: String = "liquid_mind_map_canvas",
     modifier: Modifier = Modifier
 ) {
-    val defaultRadial = LocalGlassPrefs.current.mindMapRadialDefault
+    val glassPrefs = LocalGlassPrefs.current
+    val defaultRadial = glassPrefs.mindMapRadialDefault
     var layoutMode by rememberSaveable(defaultRadial) {
         mutableStateOf(if (defaultRadial) MindMapLayoutMode.RADIAL else MindMapLayoutMode.HORIZONTAL_TREE)
     }
@@ -711,6 +753,13 @@ fun FullLiquidMindMapScreen(
             }
         )
     }
+    var hasAutoExpandedFirstLevel by rememberSaveable(root.id) { mutableStateOf(root.children.isNotEmpty()) }
+    LaunchedEffect(root.children.size) {
+        if (!hasAutoExpandedFirstLevel && root.children.isNotEmpty()) {
+            expandedIdList = (expandedIdList + root.id + root.children.map { it.id }).distinct()
+            hasAutoExpandedFirstLevel = true
+        }
+    }
     val expandedIds = remember(expandedIdList) { expandedIdList.toSet() }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var fitTrigger by remember { mutableStateOf(0) }
@@ -725,14 +774,16 @@ fun FullLiquidMindMapScreen(
         find(root)
     }
 
+    val outerAmbient = LocalAmbientBackdrop.current
     val canvasBackdrop = rememberLayerBackdrop()
+    val controlsBackdrop: Backdrop = if (transparentCanvasBackground && outerAmbient != null) {
+        rememberCombinedBackdrop(outerAmbient, canvasBackdrop)
+    } else {
+        canvasBackdrop
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        LiquidAmbientBackground(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(canvasBackdrop)
-        ) {
+        val mindMapBody: @Composable () -> Unit = {
             LiquidMindMapCanvas(
                 root = root,
                 expandedIds = expandedIds,
@@ -753,6 +804,23 @@ fun FullLiquidMindMapScreen(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        if (transparentCanvasBackground) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(canvasBackdrop)
+            ) {
+                mindMapBody()
+            }
+        } else {
+            LiquidAmbientBackground(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(canvasBackdrop)
+            ) {
+                mindMapBody()
+            }
+        }
 
         // 顶部悬浮液态玻璃控制栏
         Row(
@@ -764,12 +832,24 @@ fun FullLiquidMindMapScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (onBack != null) {
+                LiquidIconOrb(
+                    onClick = onBack,
+                    backdrop = controlsBackdrop,
+                    contentDescription = "返回工作台",
+                    size = 42.dp,
+                    iconTint = FgColor
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
+                }
+            }
             LiquidGlassSurface(
                 modifier = Modifier.weight(1f),
                 cornerRadius = 22.dp,
                 padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                tintColor = Color(0x88FFFFFF),
-                backdrop = canvasBackdrop
+                tintColor = Color(0xFFF4F8FE).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
+                blurRadius = glassPrefs.secondaryBlurDp(0.85f).dp,
+                backdrop = controlsBackdrop
             ) {
                 Column {
                     Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = FgColor)
@@ -791,7 +871,7 @@ fun FullLiquidMindMapScreen(
                     }
                     fitTrigger++
                 },
-                backdrop = canvasBackdrop,
+                backdrop = controlsBackdrop,
                 contentDescription = "切换树状与放射布局",
                 size = 42.dp,
                 iconTint = AccentColor
@@ -811,7 +891,7 @@ fun FullLiquidMindMapScreen(
                     }
                     fitTrigger++
                 },
-                backdrop = canvasBackdrop,
+                backdrop = controlsBackdrop,
                 contentDescription = "全部展开或收起",
                 size = 42.dp,
                 iconTint = Fg2Color
@@ -824,23 +904,12 @@ fun FullLiquidMindMapScreen(
             }
             LiquidIconOrb(
                 onClick = { fitTrigger++ },
-                backdrop = canvasBackdrop,
+                backdrop = controlsBackdrop,
                 contentDescription = "居中自适应",
                 size = 42.dp,
                 iconTint = Fg2Color
             ) {
                 Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-            if (onBack != null) {
-                LiquidIconOrb(
-                    onClick = onBack,
-                    backdrop = canvasBackdrop,
-                    contentDescription = "切换到工作台",
-                    size = 42.dp,
-                    iconTint = FgColor
-                ) {
-                    Icon(Icons.Default.CloseFullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
             }
         }
 
@@ -858,8 +927,9 @@ fun FullLiquidMindMapScreen(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 24.dp,
                     padding = PaddingValues(14.dp),
-                    tintColor = Color(0x9CFFFFFF),
-                    backdrop = canvasBackdrop
+                    tintColor = Color(0xFFF4F8FE).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
+                    blurRadius = glassPrefs.secondaryBlurDp(0.85f).dp,
+                    backdrop = controlsBackdrop
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

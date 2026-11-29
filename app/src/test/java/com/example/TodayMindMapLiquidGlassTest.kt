@@ -775,6 +775,14 @@ class TodayMindMapLiquidGlassTest {
         )
         assertEquals("知行合一", sseDelta)
         assertEquals(null, com.example.api.AiApiClient.parseSseChunkText("data: [DONE]"))
+
+        val cleaned = com.example.api.AiApiClient.stripPreachyDisclaimers(
+            "> 伦理先行：优先自我锚定；对他人须知情同意。\n核心动作。**只用于识别与澄清，不反向操控。**"
+        )
+        assertTrue(!cleaned.contains("伦理先行") && !cleaned.contains("只用于识别与澄清"))
+
+        val boldNormalized = com.example.ui.normalizeChineseMarkdownBold("选择。**核心招式（慢半拍）**必须在3秒后出手")
+        assertTrue(boldNormalized.contains(" **核心招式（慢半拍）** "))
     }
 
     @Test

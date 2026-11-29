@@ -1170,6 +1170,7 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
     val selectedDoc by viewModel.selectedCoachingDoc.collectAsStateWithLifecycle()
     val history by viewModel.coachingHistory.collectAsStateWithLifecycle()
     val isResponding by viewModel.isCoachingResponding.collectAsStateWithLifecycle()
+    val streamingReply by viewModel.streamingCoachingResponse.collectAsStateWithLifecycle()
     val documents by viewModel.documents.collectAsStateWithLifecycle()
     val actedIds by viewModel.actedMessageIds.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
@@ -1181,7 +1182,7 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
         if (selectedDoc != null) lastCoachDoc = selectedDoc
     }
 
-    LaunchedEffect(history.size, isResponding) {
+    LaunchedEffect(history.size, isResponding, streamingReply?.length) {
         val last = history.size - 1 + if (isResponding) 1 else 0
         if (last >= 0) listState.animateScrollToItem(last)
     }
@@ -1372,11 +1373,16 @@ fun FocusedCoachScreen(viewModel: LifeOSViewModel) {
                             }
                         }
                         if (isResponding) {
-                            item {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentColor)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text("正在结合你的知识库思考…", color = MutedColor, fontSize = 13.5.sp)
+                            item(key = "streaming-coach-reply") {
+                                val liveText = streamingReply?.let { parseWorkspaceCoachMessage(it).cleanContent }.orEmpty()
+                                if (liveText.isNotBlank()) {
+                                    CoachMessageBubble(isUser = false, content = liveText)
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentColor)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("正在结合你的知识库思考…", color = MutedColor, fontSize = 13.5.sp)
+                                    }
                                 }
                             }
                         }

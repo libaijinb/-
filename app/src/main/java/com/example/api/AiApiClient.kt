@@ -790,7 +790,8 @@ object AiApiClient {
         docContent: String,
         fullContextSummary: String,
         chatHistory: List<com.example.data.CoachingMessageEntity>,
-        userMessage: String
+        userMessage: String,
+        onPartial: ((String) -> Unit)? = null
     ): String {
         val systemInstruction = """
             You are an expert AI Learning Mentor and Personal Coach. 
@@ -851,15 +852,18 @@ object AiApiClient {
         """.trimIndent()
 
         return try {
-            getCompletion(
-                systemInstruction = systemInstruction,
+            val raw = streamCompletion(
+                systemInstruction = systemInstruction + "\n\nCRITICAL: Never output preachy moral lectures, ethical disclaimers, or warnings about manipulation. Focus 100% on practical skill mastery, source-grounded examples, and personal growth.",
                 userPrompt = prompt,
                 temperature = 0.7f,
-                responseJson = false
-            ) ?: "I apologize, I couldn't generate a response."
+                onPartial = onPartial
+            ) ?: "抱歉，暂时未能生成回复，请稍后重试。"
+            stripPreachyDisclaimers(raw)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
-            "Error communicating with AI: ${e.localizedMessage}"
+            "与 AI 导师通信出错：${readableApiError(e)}"
         }
     }
 
@@ -929,32 +933,67 @@ object AiApiClient {
     }
 
     /**
-     * 安全生成认知卡片的「知行合一」行动指南（永不抛出未捕获异常到 UI 线程）。
+     * 清理模型偶发附加的生硬道德说教/免责废话（如“伦理先行…”、“只用于识别与澄清，不反向操控…”），保留纯粹的方法论与实战案例。
+     */
+    internal fun stripPreachyDisclaimers(raw: String): String {
+        val preachyLineRegex = Regex(
+            """^\s*(?:>\s*)?(?:\*\*)?(?:伦理先行|道德声明|免责声明|伦理底线|伦理提示|合规提示|道德边界)[：:][^\n]*\n?""",
+            setOf(RegexOption.MULTILINE)
+        )
+        val inlinePreachyRegex = Regex(
+            """(?:\*\*)?(?:只用于识别与澄清[，,]?\s*不反向操控[^。\n]*[。]?|严禁用于操控他人[^。\n]*[。]?|须在知情同意下使用[^。\n]*[。]?)(?:\*\*)?"""
+        )
+        return raw
+            .replace(preachyLineRegex, "")
+            .replace(inlinePreachyRegex, "")
+            .trim()
+    }
+
+    /**
+     * 安全生成认知卡片的「知行合一」行动指南（自动结合源文件上下文 + 丰富实战正反案例 + 篇幅自适应 + SSE 流式输出）。
      */
     suspend fun generateInsightActionGuide(
         insightContent: String,
+        sourceContext: String = "",
         onPartial: ((String) -> Unit)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
+        val sourceBlock = if (sourceContext.isNotBlank()) {
+            """
+            【关联源文件原文与核心上下文（必须以此为事实与方法论底座，严禁脱离原文瞎编自嗨）】
+            $sourceContext
+            """.trimIndent()
+        } else {
+            "（当前卡片无独立源文件，请基于该认知本身的经典方法论底座展开实战推演）"
+        }
+
         val prompt = """
-            基于以下认知/原则：
+            【目标认知卡片】
             "$insightContent"
 
-            请说明如何按照“知行合一”的原则，在实际生活中立刻践行这条认知。
-            要求精炼、直击重点、总字数控制在 500–800 字内（便于手机阅读，不要写空泛套话），包含以下 4 部分：
-            1. 适用场景（2 个具体的生活/工作触发点）
-            2. 符号化流程图（用 Markdown 代码块绘制简洁的 ASCII 流程图）
-            3. 拆分的 3–4 个关键执行步骤（每步一句可执行动作）
-            4. 实践中的高频坑点与应对口诀
+            $sourceBlock
 
-            请直接使用 Markdown 格式返回内容，条理清晰。
+            请按照“知行合一”的原则，结合上述源文件的原始脉络、术语定义与具体招式，为我编写一份可直接实战落地的行动指南。
+            核心要求：
+            1. **忠于源文件再延伸发挥**：先吃透源文件中关于该认知的前后文背景、具体分类、触发条件与原版招式，在此基础上展开实战推演，绝不要脱离源文件空谈泛泛的鸡汤。
+            2. **多给鲜活具体的实战例子**：针对职场发展、高价值社交、博弈沟通或个人能力提升，给出**具体的场景、可直接照搬的对话台词/微动作细节，以及「反面踩坑例子 vs 正面高手例子」的直观对比**，帮助我彻底学会并练成肌肉记忆。
+            3. **篇幅自适应**：根据该认知的知识密度与复杂度自适应决定篇幅（把原理、流程图和具体例子讲透，但不要写凑字数的空话）。
+            4. **严禁任何道德说教或免责废话**：这是我用于自我生存发展与技能提升的私人研读笔记，**绝对不要**出现任何“伦理先行”、“只用于识别与澄清、不反向操控”、“须知情同意”等说教或免责声明。
+
+            建议结构（直接使用 Markdown 返回）：
+            1. **原理解析与适用触发点**（结合源文件讲清本质 + 2–3 个具体触发信号）
+            2. **实战执行流程图**（用 Markdown 代码块绘制清晰的 ASCII 符号化流程图）
+            3. **分步实战演练与正反例子**（每步配合具体台词/动作示例 + ❌错误示范 vs ✅正确示范）
+            4. **高频踩坑点与内化口诀**
         """.trimIndent()
         try {
             val response = streamCompletion(
-                systemInstruction = "You are an expert action coach. The user will provide a principle, and you must explain how to apply it following the philosophy of 'Unity of Knowledge and Action' (知行合一). Provide a symbolic flowchart in markdown code block, and detailed steps.",
+                systemInstruction = "你是顶尖的实战行动教练。你的任务是基于用户的源文件上下文与认知卡片，输出高密度、带鲜活正反案例与具体台词动作的「知行合一行动指南」。严禁脱离源文件胡编乱造，严禁输出任何道德说教、伦理免责声明或说教废话，100%聚焦实战能力提升。",
                 userPrompt = prompt,
                 temperature = 0.5f,
-                onPartial = onPartial
-            )
+                onPartial = if (onPartial != null) {
+                    { partial -> onPartial(stripPreachyDisclaimers(partial)) }
+                } else null
+            )?.let(::stripPreachyDisclaimers)
             if (response.isNullOrBlank()) {
                 Result.failure(Exception("模型未返回有效内容，请稍后重试。"))
             } else {
@@ -968,40 +1007,49 @@ object AiApiClient {
     }
 
     /**
-     * 安全微调/追问已生成的「知行合一」行动指南（支持 SSE 流式实时增量输出，永不抛出未捕获异常到 UI 线程）。
+     * 安全微调/追问已生成的「知行合一」行动指南（自动挂载源文件上下文 + 支持 SSE 流式实时增量输出）。
      */
     suspend fun refineInsightActionGuide(
         insightContent: String,
         currentGuide: String,
         customRequest: String,
+        sourceContext: String = "",
         onPartial: ((String) -> Unit)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
+        val sourceBlock = if (sourceContext.isNotBlank()) {
+            """
+            【关联源文件原文与核心上下文（必须以此为方法论底座）】
+            $sourceContext
+            """.trimIndent()
+        } else ""
+
         val prompt = """
-            用户针对以下原认知卡片内容：
+            【原认知卡片】
             "$insightContent"
 
-            当前已生成的“知行合一”行动指南如下：
+            $sourceBlock
+
+            【当前已生成的“知行合一”行动指南】
             "$currentGuide"
 
-            用户提出了以下特定的修改、优化或提问要求：
+            【用户的修改、扩充例子或追问要求】
             "$customRequest"
 
-            请你根据用户的特定要求，对已生成的行动指南进行针对性的修改、润色或扩充。
-            要求保持格式条理清晰：
-            1. 适用场景（具体的生活/工作场景）
-            2. 符号化流程图（使用Markdown代码块绘制简单的ASCII或符号化流程图）
-            3. 拆分的详细步骤及对应的解释说明
-            4. 实践中的难点及克服建议
-
-            请直接使用Markdown格式返回完整的、修改后的内容，条理清晰，确保充分满足用户的特定要求。
+            请紧扣源文件的方法论与用户的具体要求，对行动指南进行针对性的重写或深化。
+            要求：
+            1. 充分满足用户的要求（如补充更多具体场景例子、具体对话台词、正反对比或调整步骤）；
+            2. 篇幅根据内容需要自适应展开，保持条理清晰（含适用触发点、ASCII 流程图、带具体例子的分步动作、防坑口诀）；
+            3. 严禁输出任何道德说教、伦理免责声明或空洞套话，直接使用 Markdown 返回完整的新指南。
         """.trimIndent()
         try {
             val response = streamCompletion(
-                systemInstruction = "You are an expert action coach. The user will ask to modify the action guide of a principle. You must rewrite the guide incorporating their feedback elegantly.",
+                systemInstruction = "你是顶尖的实战行动教练。请结合源文件上下文与用户的反馈要求，重写并深化知行合一行动指南，多给鲜活具体的实战例子与正反示范，严禁任何道德说教或免责废话。",
                 userPrompt = prompt,
                 temperature = 0.5f,
-                onPartial = onPartial
-            )
+                onPartial = if (onPartial != null) {
+                    { partial -> onPartial(stripPreachyDisclaimers(partial)) }
+                } else null
+            )?.let(::stripPreachyDisclaimers)
             if (response.isNullOrBlank()) {
                 Result.failure(Exception("模型未返回有效内容，请稍后重试。"))
             } else {

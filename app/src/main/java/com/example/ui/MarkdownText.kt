@@ -115,11 +115,16 @@ fun MarkdownText(
         table = bodyStyle.copy(fontSize = (fontSize.value - 1f).coerceAtLeast(12.5f).sp)
     )
 
+    // 修复 CommonMark 在中文全角标点旁或流式输出未闭合时把 `**` 原样暴露为裸星号的问题
+    val normalizedMarkdown = androidx.compose.runtime.remember(markdown) {
+        normalizeChineseMarkdownBold(markdown)
+    }
+
     // 短内容同步零闪烁，长笔记/长对话自动移出主线程异步解析 AST
     val markdownState = rememberMarkdownState(
-        content = markdown,
+        content = normalizedMarkdown,
         retainState = true,
-        immediate = markdown.length < syncParseLimit
+        immediate = normalizedMarkdown.length < syncParseLimit
     )
 
     if (selectable) {
@@ -139,3 +144,42 @@ fun MarkdownText(
         )
     }
 }
+
+/**
+ * 修正中文排版中 `**加粗**` 紧贴全角标点或流式未闭合时在 CommonMark 解析器下裸露 `**` 的问题。
+ */
+internal fun normalizeChineseMarkdownBold(raw: String): String {
+    if (!raw.contains("**")) return raw
+    val cjkPunct = "。，、；：？！“”‘’（）《》【】—…"
+    return raw.lines().joinToString("\n") { line ->
+        val trimmed = line.trimStart()
+        if (trimmed.startsWith("```") || !line.contains("**")) {
+            line
+        } else {
+            // 1. 若单行出现奇数个 `**`（常见于流式输出半截或模型漏写闭合 `**`），在行尾自动补齐闭合或移除孤立尾部 `**`
+            val tokenCount = Regex("""\*\*""").findAll(line).count()
+            val balanced = if (tokenCount % 2 == 1) {
+                val lastIdx = line.lastIndexOf("**")
+                if (lastIdx >= line.length - 3) line.removeRange(lastIdx, lastIdx + 2) else "$line**"
+            } else {
+                line
+            }
+            // 2. 当 `**内容**` 紧贴中文全角标点时，在 `**` 外侧补入微空格以满足 CommonMark flanking delimiter 规范
+            Regex("""\*\*([^*\n]+?)\*\*""").replace(balanced) { match ->
+                val inner = match.groupValues[1].trim()
+                val start = match.range.first
+                val end = match.range.last
+                val prevChar = if (start > 0) balanced[start - 1] else ' '
+                val nextChar = if (end + 1 < balanced.length) balanced[end + 1] else ' '
+                val needLeadingSpace = prevChar in cjkPunct || (inner.isNotEmpty() && inner.first() in cjkPunct && !prevChar.isWhitespace())
+                val needTrailingSpace = nextChar in cjkPunct || (inner.isNotEmpty() && inner.last() in cjkPunct && !nextChar.isWhitespace())
+                buildString {
+                    if (needLeadingSpace) append(' ')
+                    append("**").append(inner).append("**")
+                    if (needTrailingSpace) append(' ')
+                }
+            }
+        }
+    }
+}
+

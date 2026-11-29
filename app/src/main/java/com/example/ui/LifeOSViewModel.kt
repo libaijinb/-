@@ -85,7 +85,104 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * 后台异步 + SSE 流式生成认知卡片「知行合一行动指南」：运行于 viewModelScope，关闭弹窗或切页不中断，完成后自动落盘并通知。
+     * 自动读取认知卡片关联的源文件（DocumentEntity 正文 + 导图助学 Markdown），
+     * 智能提取全局摘要与最高相关度的原文段落，让 AI 基于源文件真实内容展开而非凭空臆造。
+     */
+    private suspend fun buildInsightSourceContext(insight: InsightEntity): String = withContext(Dispatchers.IO) {
+        val cleanSourceLabel = insight.sourceLabel
+            ?.removePrefix("来源")
+            ?.removePrefix("·")
+            ?.trim()
+            .orEmpty()
+        val doc = (if (insight.documentId > 0) repository.getDocumentById(insight.documentId) else null)
+            ?: documents.value.firstOrNull { it.id == insight.documentId }
+            ?: documents.value.firstOrNull { cleanSourceLabel.isNotBlank() && (it.title == cleanSourceLabel || it.title.contains(cleanSourceLabel) || cleanSourceLabel.contains(it.title)) }
+            ?: return@withContext ""
+
+        val studyMd = repository.getStudyArtifact(doc.id)?.mindmapMarkdownPath?.let { path ->
+            vaultManager.readText(path).getOrNull()
+        }.orEmpty()
+        val vaultDocMd = doc.mdPath?.let { path ->
+            vaultManager.readText(path).getOrNull()
+        }.orEmpty()
+
+        val rawFullText = buildString {
+            append(doc.content)
+            if (vaultDocMd.isNotBlank() && !doc.content.contains(vaultDocMd.take(120))) {
+                append("\n\n").append(vaultDocMd)
+            }
+            if (studyMd.isNotBlank()) {
+                append("\n\n=== 源文件导图助学结构全文 ===\n").append(studyMd)
+            }
+        }.trim()
+
+        // 提取卡片核心关键词（按标点切分出的 2~8 字词组 + 滑动二元词）用于给原文段落打分
+        val keywords = Regex("[\\u4e00-\\u9fa5A-Za-z0-9]{2,10}")
+            .findAll(insight.content)
+            .map { it.value }
+            .flatMap { token ->
+                if (token.length <= 4) sequenceOf(token)
+                else sequence {
+                    yield(token.take(4))
+                    for (i in 0..(token.length - 3) step 2) {
+                        yield(token.substring(i, (i + 3).coerceAtMost(token.length)))
+                    }
+                }
+            }
+            .distinct()
+            .toList()
+
+        val relevantExcerpt = if (rawFullText.length <= 4500) {
+            rawFullText
+        } else {
+            val paragraphs = rawFullText
+                .split(Regex("\\n\\s*\\n|\\n(?=#)"))
+                .map { it.trim() }
+                .filter { it.length >= 16 }
+            val scored = paragraphs.mapIndexed { idx, para ->
+                val score = keywords.sumOf { kw ->
+                    if (para.contains(kw, ignoreCase = true)) kw.length * 2 else 0
+                }
+                Triple(idx, score, para)
+            }
+            val topIndices = scored
+                .sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
+                .take(14)
+                .map { it.first }
+                .toSet()
+            // 同时带上命中段落的前后相邻段落以保持上下文连贯
+            val expandedIndices = topIndices.flatMap { listOf((it - 1).coerceAtLeast(0), it, (it + 1).coerceAtMost(paragraphs.lastIndex)) }
+                .distinct()
+                .sorted()
+            val sb = StringBuilder()
+            for (idx in expandedIndices) {
+                val p = paragraphs[idx]
+                if (sb.length + p.length > 4200) break
+                sb.append(p).append("\n\n")
+            }
+            sb.toString().ifBlank { rawFullText.take(4200) }
+        }
+
+        buildString {
+            append("源文件标题：《${doc.title}》（领域：${doc.domains}）\n")
+            if (doc.summary.isNotBlank()) {
+                append("源文件核心摘要：${doc.summary}\n")
+            }
+            if (!doc.coreDebates.isNullOrBlank()) {
+                append("源文件核心辨析与矛盾点：${doc.coreDebates}\n")
+            }
+            if (!doc.actionableSteps.isNullOrBlank()) {
+                append("源文件原版实践指南：${doc.actionableSteps}\n")
+            }
+            if (relevantExcerpt.isNotBlank()) {
+                append("\n源文件相关原文段落摘录：\n")
+                append(relevantExcerpt)
+            }
+        }.trim()
+    }
+
+    /**
+     * 后台异步 + SSE 流式生成认知卡片「知行合一行动指南」：自动读取源文件上下文，关闭弹窗或切页不中断，完成后自动落盘并通知。
      */
     fun generateInsightActionGuideAsync(insightId: Int) {
         val jobKey = "insight_guide_$insightId"
@@ -100,8 +197,10 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 _aiJobEvents.tryEmit(msg)
                 return@launch
             }
+            val sourceContext = buildInsightSourceContext(sourceInsight)
             val result = AiApiClient.generateInsightActionGuide(
                 insightContent = sourceInsight.content,
+                sourceContext = sourceContext,
                 onPartial = { partial ->
                     updateAiJob(jobKey, label, AiJobStatus.RUNNING, partialText = partial)
                 }
@@ -116,7 +215,7 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 repository.updateInsight(updated)
                 persistInsight(updated, repository.getDocumentById(updated.documentId))
                 updateAiJob(jobKey, label, AiJobStatus.SUCCESS)
-                _aiJobEvents.tryEmit("已后台生成「知行合一行动指南」")
+                _aiJobEvents.tryEmit("已结合源文件生成「知行合一行动指南」")
             }.onFailure { err ->
                 val msg = err.message ?: "生成失败，请检查系统设置中的模型与密钥。"
                 updateAiJob(jobKey, label, AiJobStatus.ERROR, msg)
@@ -126,7 +225,7 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * 后台异步 + SSE 流式微调已生成的「知行合一行动指南」：支持随时切走，完成后自动覆盖更新并落盘。
+     * 后台异步 + SSE 流式微调已生成的「知行合一行动指南」：自动挂载源文件上下文，支持随时切走，完成后自动覆盖更新并落盘。
      */
     fun refineInsightActionGuideAsync(insightId: Int, customRequest: String) {
         val cleanReq = customRequest.trim()
@@ -143,10 +242,12 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 _aiJobEvents.tryEmit(msg)
                 return@launch
             }
+            val sourceContext = buildInsightSourceContext(sourceInsight)
             val result = AiApiClient.refineInsightActionGuide(
                 insightContent = sourceInsight.content,
                 currentGuide = sourceInsight.aiActionGuide.orEmpty(),
                 customRequest = cleanReq,
+                sourceContext = sourceContext,
                 onPartial = { partial ->
                     updateAiJob(jobKey, label, AiJobStatus.RUNNING, partialText = partial)
                 }
@@ -161,7 +262,7 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 repository.updateInsight(updated)
                 persistInsight(updated, repository.getDocumentById(updated.documentId))
                 updateAiJob(jobKey, label, AiJobStatus.SUCCESS)
-                _aiJobEvents.tryEmit("已后台更新「知行合一行动指南」")
+                _aiJobEvents.tryEmit("已结合源文件更新「知行合一行动指南」")
             }.onFailure { err ->
                 val msg = err.message ?: "微调失败，请稍后重试。"
                 updateAiJob(jobKey, label, AiJobStatus.ERROR, msg)
@@ -1898,12 +1999,20 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
 
     private var coachingHistoryJob: Job? = null
     private val _respondingCoachingDocumentIds = MutableStateFlow<Set<Int>>(emptySet())
+    private val _streamingCoachingResponses = MutableStateFlow<Map<Int, String>>(emptyMap())
     val isCoachingResponding: StateFlow<Boolean> = combine(
         _selectedCoachingDoc,
         _respondingCoachingDocumentIds
     ) { selectedDocument, respondingDocumentIds ->
         selectedDocument?.id?.let { it in respondingDocumentIds } ?: false
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val streamingCoachingResponse: StateFlow<String?> = combine(
+        _selectedCoachingDoc,
+        _streamingCoachingResponses
+    ) { selectedDocument, streamingMap ->
+        selectedDocument?.id?.let { streamingMap[it] }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun selectCoachingDoc(doc: DocumentEntity) {
         coachingHistoryJob?.cancel()
@@ -1975,17 +2084,27 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
 
+                val jobKey = "coach_chat_${doc.id}"
+                val jobLabel = "AI 导师对话回复"
+                updateAiJob(jobKey, jobLabel, AiJobStatus.RUNNING)
                 val response = AiApiClient.chatWithMentor(
                     docTitle = doc.title,
                     docContent = coachDocumentContent,
                     fullContextSummary = fullContext,
                     chatHistory = historyBeforeMessage,
-                    userMessage = text
+                    userMessage = text,
+                    onPartial = { partial ->
+                        _streamingCoachingResponses.update { it + (doc.id to partial) }
+                        updateAiJob(jobKey, jobLabel, AiJobStatus.RUNNING, partialText = partial)
+                    }
                 )
                 repository.insertCoachingMessage(
                     CoachingMessageEntity(documentId = doc.id, role = "model", content = response)
                 )
+                updateAiJob(jobKey, jobLabel, AiJobStatus.SUCCESS)
+                clearAiJob(jobKey)
             } finally {
+                _streamingCoachingResponses.update { it - doc.id }
                 _respondingCoachingDocumentIds.update { it - doc.id }
             }
         }

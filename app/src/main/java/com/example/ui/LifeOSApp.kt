@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -201,6 +202,15 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
         if (toastMessage != null) {
             delay(1800)
             toastMessage = null
+        }
+    }
+    val aiJobs by viewModel.aiJobs.collectAsStateWithLifecycle()
+    val runningAiJob = remember(aiJobs) {
+        aiJobs.values.firstOrNull { it.status == AiJobStatus.RUNNING }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.aiJobEvents.collect { eventMsg ->
+            showToast(eventMsg)
         }
     }
 
@@ -553,6 +563,44 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                                 modifier = Modifier.testTag("quick_capture_fab")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(26.dp))
+                            }
+                        }
+                    }
+
+                    // 全局后台 AI 任务运行态轻胶囊（不挡操作，提示任务正在后台异步推进）
+                    AnimatedVisibility(
+                        visible = runningAiJob != null && toastMessage == null,
+                        enter = fadeIn(tween(180)) + slideInVertically { -it },
+                        exit = fadeOut(tween(150)) + slideOutVertically { -it },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 2.dp)
+                    ) {
+                        LiquidGlassSurface(
+                            cornerRadius = 999.dp,
+                            padding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                            tintColor = Color(0xF0F4F9FF),
+                            enableLiveRefraction = false,
+                            modifier = Modifier.widthIn(max = 232.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    color = AccentColor,
+                                    strokeWidth = 1.8.dp
+                                )
+                                Text(
+                                    text = "后台处理：${runningAiJob?.label.orEmpty()}",
+                                    color = FgColor,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

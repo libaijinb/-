@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.*
@@ -40,6 +43,17 @@ sealed interface StudyGenerationState {
     data class Error(val message: String) : StudyGenerationState
 }
 
+enum class AiJobStatus { RUNNING, SUCCESS, ERROR }
+
+data class AiBackgroundJob(
+    val key: String,
+    val label: String,
+    val status: AiJobStatus,
+    val errorMessage: String? = null,
+    val partialText: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 class LifeOSViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = LifeOSDatabase.getDatabase(application)
@@ -49,6 +63,112 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
     val studyGeneration: StateFlow<StudyGenerationState> = _studyGeneration.asStateFlow()
     private val _studyHtml = MutableStateFlow<String?>(null)
     val studyHtml: StateFlow<String?> = _studyHtml.asStateFlow()
+
+    // 全局后台异步 AI 任务中心（与界面生命周期解耦，退出弹窗/切页任务继续后台执行并自动落盘）
+    private val _aiJobs = MutableStateFlow<Map<String, AiBackgroundJob>>(emptyMap())
+    val aiJobs: StateFlow<Map<String, AiBackgroundJob>> = _aiJobs.asStateFlow()
+    private val _aiJobEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val aiJobEvents: SharedFlow<String> = _aiJobEvents.asSharedFlow()
+
+    private fun updateAiJob(
+        key: String,
+        label: String,
+        status: AiJobStatus,
+        errorMessage: String? = null,
+        partialText: String? = null
+    ) {
+        _aiJobs.update { it + (key to AiBackgroundJob(key, label, status, errorMessage, partialText)) }
+    }
+
+    fun clearAiJob(key: String) {
+        _aiJobs.update { it - key }
+    }
+
+    /**
+     * 后台异步 + SSE 流式生成认知卡片「知行合一行动指南」：运行于 viewModelScope，关闭弹窗或切页不中断，完成后自动落盘并通知。
+     */
+    fun generateInsightActionGuideAsync(insightId: Int) {
+        val jobKey = "insight_guide_$insightId"
+        if (_aiJobs.value[jobKey]?.status == AiJobStatus.RUNNING) return
+        val label = "生成知行合一指南"
+        updateAiJob(jobKey, label, AiJobStatus.RUNNING)
+        viewModelScope.launch {
+            val sourceInsight = repository.getInsightById(insightId) ?: insights.value.firstOrNull { it.id == insightId }
+            if (sourceInsight == null) {
+                val msg = "未找到对应认知卡片，无法生成指南。"
+                updateAiJob(jobKey, label, AiJobStatus.ERROR, msg)
+                _aiJobEvents.tryEmit(msg)
+                return@launch
+            }
+            val result = AiApiClient.generateInsightActionGuide(
+                insightContent = sourceInsight.content,
+                onPartial = { partial ->
+                    updateAiJob(jobKey, label, AiJobStatus.RUNNING, partialText = partial)
+                }
+            )
+            result.onSuccess { guideText ->
+                val latest = repository.getInsightById(insightId)
+                if (latest == null) {
+                    clearAiJob(jobKey)
+                    return@onSuccess
+                }
+                val updated = latest.copy(aiActionGuide = guideText)
+                repository.updateInsight(updated)
+                persistInsight(updated, repository.getDocumentById(updated.documentId))
+                updateAiJob(jobKey, label, AiJobStatus.SUCCESS)
+                _aiJobEvents.tryEmit("已后台生成「知行合一行动指南」")
+            }.onFailure { err ->
+                val msg = err.message ?: "生成失败，请检查系统设置中的模型与密钥。"
+                updateAiJob(jobKey, label, AiJobStatus.ERROR, msg)
+                _aiJobEvents.tryEmit(msg)
+            }
+        }
+    }
+
+    /**
+     * 后台异步 + SSE 流式微调已生成的「知行合一行动指南」：支持随时切走，完成后自动覆盖更新并落盘。
+     */
+    fun refineInsightActionGuideAsync(insightId: Int, customRequest: String) {
+        val cleanReq = customRequest.trim()
+        if (cleanReq.isBlank()) return
+        val jobKey = "insight_guide_$insightId"
+        if (_aiJobs.value[jobKey]?.status == AiJobStatus.RUNNING) return
+        val label = "微调知行合一指南"
+        updateAiJob(jobKey, label, AiJobStatus.RUNNING)
+        viewModelScope.launch {
+            val sourceInsight = repository.getInsightById(insightId) ?: insights.value.firstOrNull { it.id == insightId }
+            if (sourceInsight == null) {
+                val msg = "未找到对应认知卡片。"
+                updateAiJob(jobKey, label, AiJobStatus.ERROR, msg)
+                _aiJobEvents.tryEmit(msg)
+                return@launch
+            }
+            val result = AiApiClient.refineInsightActionGuide(
+                insightContent = sourceInsight.content,
+                currentGuide = sourceInsight.aiActionGuide.orEmpty(),
+                customRequest = cleanReq,
+                onPartial = { partial ->
+                    updateAiJob(jobKey, label, AiJobStatus.RUNNING, partialText = partial)
+                }
+            )
+            result.onSuccess { guideText ->
+                val latest = repository.getInsightById(insightId)
+                if (latest == null) {
+                    clearAiJob(jobKey)
+                    return@onSuccess
+                }
+                val updated = latest.copy(aiActionGuide = guideText)
+                repository.updateInsight(updated)
+                persistInsight(updated, repository.getDocumentById(updated.documentId))
+                updateAiJob(jobKey, label, AiJobStatus.SUCCESS)
+                _aiJobEvents.tryEmit("已后台更新「知行合一行动指南」")
+            }.onFailure { err ->
+                val msg = err.message ?: "微调失败，请稍后重试。"
+                updateAiJob(jobKey, label, AiJobStatus.ERROR, msg)
+                _aiJobEvents.tryEmit(msg)
+            }
+        }
+    }
 
     val vaultStatus: StateFlow<VaultStatus> = vaultManager.status
 
@@ -1517,7 +1637,28 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteTask(task: LearningTaskEntity) {
         viewModelScope.launch {
-            repository.deleteLearningTask(task)
+            val workspaceRefs = setOf("action" to task.id, "task" to task.id)
+            deleteMarkdownFiles(listOfNotNull(task.mdPath), workspaceRefs)
+            db.withTransaction {
+                repository.deleteKnowledgeLinksForEntity("action", task.id)
+                repository.deleteKnowledgeLinksForEntity("task", task.id)
+                repository.deleteDailyWorkspaceItemsForEntity("action", task.id)
+                repository.deleteDailyWorkspaceItemsForEntity("task", task.id)
+                repository.deleteLearningTask(task)
+            }
+        }
+    }
+
+    fun deleteHabit(habit: HabitEntity) {
+        viewModelScope.launch {
+            val workspaceRefs = setOf("habit" to habit.id)
+            deleteMarkdownFiles(listOfNotNull(habit.mdPath), workspaceRefs)
+            db.withTransaction {
+                repository.deleteKnowledgeLinksForEntity("habit", habit.id)
+                repository.deleteDailyWorkspaceItemsForEntity("habit", habit.id)
+                repository.deleteHabitCheckInsForHabit(habit.id)
+                repository.deleteHabit(habit)
+            }
         }
     }
 

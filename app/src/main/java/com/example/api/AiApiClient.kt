@@ -19,6 +19,7 @@ import retrofit2.http.Url
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -135,7 +136,26 @@ data class OpenAiChatRequest(
     @Json(name = "model") val model: String,
     @Json(name = "messages") val messages: List<OpenAiMessage>,
     @Json(name = "temperature") val temperature: Float = 0.5f,
-    @Json(name = "response_format") val responseFormat: OpenAiResponseFormat? = null
+    @Json(name = "response_format") val responseFormat: OpenAiResponseFormat? = null,
+    @Json(name = "stream") val stream: Boolean? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class OpenAiStreamDelta(
+    @Json(name = "role") val role: String? = null,
+    @Json(name = "content") val content: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class OpenAiStreamChoice(
+    @Json(name = "index") val index: Int = 0,
+    @Json(name = "delta") val delta: OpenAiStreamDelta? = null,
+    @Json(name = "message") val message: OpenAiChatChoiceMessage? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class OpenAiStreamChunk(
+    @Json(name = "choices") val choices: List<OpenAiStreamChoice>? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -214,7 +234,7 @@ object AiApiClient {
 
     private val okHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
@@ -326,6 +346,36 @@ object AiApiClient {
     }
 
     /**
+     * 对瞬态故障（429 / 500 / 502 / 503 / 504 / 超时 / 抖动）做最多 2 次指数退避自动重试；
+     * 对 400 / 401 / 403 等确定性配置错误立即快速失败，避免无谓等待。
+     */
+    private suspend fun <T> withTransientRetry(
+        maxAttempts: Int = 3,
+        block: suspend () -> T
+    ): T {
+        var lastError: Throwable? = null
+        val delaysMs = longArrayOf(900L, 2000L)
+        for (attempt in 0 until maxAttempts) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                val retryable = when (e) {
+                    is retrofit2.HttpException -> e.code() in setOf(429, 500, 502, 503, 504)
+                    is SocketTimeoutException -> attempt == 0 // 读超时最多补试 1 次，避免 120s×3 过度等待
+                    is IOException -> true
+                    else -> false
+                }
+                if (!retryable || attempt >= maxAttempts - 1) throw e
+                delay(delaysMs.getOrElse(attempt) { 2000L })
+            }
+        }
+        throw lastError ?: IllegalStateException("AI request failed")
+    }
+
+    /**
      * Executes completions dynamically based on current provider settings.
      */
     suspend fun getCompletion(
@@ -336,7 +386,7 @@ object AiApiClient {
     ): String? = withContext(Dispatchers.IO) {
         val provider = getActiveProvider()
         if (provider.apiKey.isEmpty()) {
-            throw Exception("API 密钥不能为空。请在[服务设置]中配置 ${provider.name} 的 API 密钥。")
+            throw Exception("API 密钥不能为空。请在[系统设置]中配置 ${provider.name} 的 API 密钥。")
         }
 
         if (provider.isNativeGemini) {
@@ -351,11 +401,13 @@ object AiApiClient {
                     maxOutputTokens = null
                 )
             )
-            val response = nativeService.generateContent(
-                model = provider.model,
-                apiKey = provider.apiKey,
-                request = nativeRequest
-            )
+            val response = withTransientRetry {
+                nativeService.generateContent(
+                    model = provider.model,
+                    apiKey = provider.apiKey,
+                    request = nativeRequest
+                )
+            }
             val parts = response.candidates?.firstOrNull()?.content?.parts
             return@withContext parts?.firstOrNull { it.thought != true && !it.text.isNullOrBlank() }?.text
                 ?: parts?.lastOrNull { !it.text.isNullOrBlank() }?.text
@@ -382,12 +434,130 @@ object AiApiClient {
             }
 
             val authHeader = "Bearer ${provider.apiKey}"
-            val response = openAiService.createChatCompletion(
-                url = fullUrl,
-                authorization = authHeader,
-                request = request
-            )
+            val response = withTransientRetry {
+                openAiService.createChatCompletion(
+                    url = fullUrl,
+                    authorization = authHeader,
+                    request = request
+                )
+            }
             return@withContext response.choices?.firstOrNull()?.message?.content
+        }
+    }
+
+    private val streamChunkAdapter by lazy { moshi.adapter(OpenAiStreamChunk::class.java) }
+    private val chatRequestAdapter by lazy { moshi.adapter(OpenAiChatRequest::class.java) }
+
+    /**
+     * 解析单行 OpenAI 兼容 SSE 数据块（`data: {...}`），返回增量文本；遇到 `[DONE]` 或空帧返回 null。
+     */
+    internal fun parseSseChunkText(rawLine: String): String? {
+        val line = rawLine.trim()
+        if (!line.startsWith("data:")) return null
+        val payload = line.removePrefix("data:").trim()
+        if (payload.isEmpty() || payload == "[DONE]") return null
+        return try {
+            val chunk = streamChunkAdapter.fromJson(payload)
+            val choice = chunk?.choices?.firstOrNull()
+            choice?.delta?.content ?: choice?.message?.content
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * L2 SSE 流式生成：边接收 token 边通过 [onPartial] 实时推送增量 Markdown，首字延迟降至 <1s；
+     * 若目标网关不支持 SSE 流，自动平滑回退至非流式 [getCompletion]。
+     */
+    suspend fun streamCompletion(
+        systemInstruction: String?,
+        userPrompt: String,
+        temperature: Float = 0.5f,
+        onPartial: ((String) -> Unit)? = null
+    ): String? = withContext(Dispatchers.IO) {
+        val provider = getActiveProvider()
+        if (provider.apiKey.isEmpty()) {
+            throw Exception("API 密钥不能为空。请在[系统设置]中配置 ${provider.name} 的 API 密钥。")
+        }
+        if (onPartial == null || provider.isNativeGemini) {
+            return@withContext getCompletion(systemInstruction, userPrompt, temperature, false)?.also {
+                onPartial?.invoke(it)
+            }
+        }
+
+        val messages = mutableListOf<OpenAiMessage>()
+        if (!systemInstruction.isNullOrBlank()) {
+            messages.add(OpenAiMessage(role = "system", content = systemInstruction))
+        }
+        messages.add(OpenAiMessage(role = "user", content = userPrompt))
+
+        val requestObj = OpenAiChatRequest(
+            model = provider.model,
+            messages = messages,
+            temperature = temperature,
+            stream = true
+        )
+        val fullUrl = if (provider.baseUrl.endsWith("/")) {
+            "${provider.baseUrl}chat/completions"
+        } else {
+            "${provider.baseUrl}/chat/completions"
+        }
+        val bodyBytes = chatRequestAdapter.toJson(requestObj).toByteArray(Charsets.UTF_8)
+        val httpRequest = okhttp3.Request.Builder()
+            .url(fullUrl)
+            .header("Authorization", "Bearer ${provider.apiKey}")
+            .header("Accept", "text/event-stream")
+            .header("Content-Type", "application/json; charset=utf-8")
+            .post(okhttp3.RequestBody.create(null, bodyBytes))
+            .build()
+
+        val accumulated = StringBuilder()
+        var lastEmitTime = 0L
+        try {
+            okHttpClient.newCall(httpRequest).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext getCompletion(systemInstruction, userPrompt, temperature, false)?.also {
+                        onPartial(it)
+                    }
+                }
+                val source = response.body?.source()
+                if (source != null) {
+                    while (!source.exhausted()) {
+                        val line = source.readUtf8Line() ?: break
+                        val trimmed = line.trim()
+                        if (trimmed == "data: [DONE]" || trimmed == "data:[DONE]") break
+                        val delta = parseSseChunkText(trimmed)
+                        if (!delta.isNullOrEmpty()) {
+                            accumulated.append(delta)
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitTime >= 65L) {
+                                lastEmitTime = now
+                                onPartial(accumulated.toString())
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (accumulated.isNotBlank()) {
+                val partial = accumulated.toString()
+                onPartial(partial)
+                return@withContext partial
+            }
+            return@withContext getCompletion(systemInstruction, userPrompt, temperature, false)?.also {
+                onPartial(it)
+            }
+        }
+
+        if (accumulated.isNotBlank()) {
+            val finalResult = accumulated.toString()
+            onPartial(finalResult)
+            return@withContext finalResult
+        }
+        return@withContext getCompletion(systemInstruction, userPrompt, temperature, false)?.also {
+            onPartial(it)
         }
     }
 
@@ -746,8 +916,9 @@ object AiApiClient {
                         "请求参数被拒（HTTP 400），请检查系统设置中的模型名称与密钥。"
                     }
                     401, 403 -> "API 密钥未授权或已失效（HTTP $code），请在「系统设置」检查配置。"
-                    429 -> "模型请求过于频繁或配额已用尽（HTTP 429），请稍后重试。"
-                    in 500..599 -> "模型服务暂时繁忙（HTTP $code），请稍后重试。"
+                    429 -> "模型请求过于频繁或配额已用尽（HTTP 429），已自动重试仍受限，请稍后再试。"
+                    503 -> "模型服务暂时不可用或模型 ID 拼写有误（HTTP 503），请在「系统设置」通过拉取模型列表核对模型名。"
+                    in 500..599 -> "模型服务暂时繁忙（HTTP $code），已自动重试仍失败，请稍后重试。"
                     else -> "AI 服务请求失败（HTTP $code），请稍后重试。"
                 }
             }
@@ -760,26 +931,29 @@ object AiApiClient {
     /**
      * 安全生成认知卡片的「知行合一」行动指南（永不抛出未捕获异常到 UI 线程）。
      */
-    suspend fun generateInsightActionGuide(insightContent: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun generateInsightActionGuide(
+        insightContent: String,
+        onPartial: ((String) -> Unit)? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
         val prompt = """
             基于以下认知/原则：
             "$insightContent"
 
-            请详细说明如何按照“知行合一”的原则，在实际生活中践行这条认知。
-            要求包含以下内容，并且内容要详细：
-            1. 适用场景（具体的生活/工作场景）
-            2. 符号化流程图（使用Markdown代码块绘制简单的ASCII或符号化流程图）
-            3. 拆分的详细步骤及对应的解释说明
-            4. 实践中的难点及克服建议
+            请说明如何按照“知行合一”的原则，在实际生活中立刻践行这条认知。
+            要求精炼、直击重点、总字数控制在 500–800 字内（便于手机阅读，不要写空泛套话），包含以下 4 部分：
+            1. 适用场景（2 个具体的生活/工作触发点）
+            2. 符号化流程图（用 Markdown 代码块绘制简洁的 ASCII 流程图）
+            3. 拆分的 3–4 个关键执行步骤（每步一句可执行动作）
+            4. 实践中的高频坑点与应对口诀
 
-            请直接使用Markdown格式返回内容，条理清晰。
+            请直接使用 Markdown 格式返回内容，条理清晰。
         """.trimIndent()
         try {
-            val response = getCompletion(
+            val response = streamCompletion(
                 systemInstruction = "You are an expert action coach. The user will provide a principle, and you must explain how to apply it following the philosophy of 'Unity of Knowledge and Action' (知行合一). Provide a symbolic flowchart in markdown code block, and detailed steps.",
                 userPrompt = prompt,
                 temperature = 0.5f,
-                responseJson = false
+                onPartial = onPartial
             )
             if (response.isNullOrBlank()) {
                 Result.failure(Exception("模型未返回有效内容，请稍后重试。"))
@@ -794,12 +968,13 @@ object AiApiClient {
     }
 
     /**
-     * 安全微调/追问已生成的「知行合一」行动指南（永不抛出未捕获异常到 UI 线程）。
+     * 安全微调/追问已生成的「知行合一」行动指南（支持 SSE 流式实时增量输出，永不抛出未捕获异常到 UI 线程）。
      */
     suspend fun refineInsightActionGuide(
         insightContent: String,
         currentGuide: String,
-        customRequest: String
+        customRequest: String,
+        onPartial: ((String) -> Unit)? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val prompt = """
             用户针对以下原认知卡片内容：
@@ -821,11 +996,11 @@ object AiApiClient {
             请直接使用Markdown格式返回完整的、修改后的内容，条理清晰，确保充分满足用户的特定要求。
         """.trimIndent()
         try {
-            val response = getCompletion(
+            val response = streamCompletion(
                 systemInstruction = "You are an expert action coach. The user will ask to modify the action guide of a principle. You must rewrite the guide incorporating their feedback elegantly.",
                 userPrompt = prompt,
                 temperature = 0.5f,
-                responseJson = false
+                onPartial = onPartial
             )
             if (response.isNullOrBlank()) {
                 Result.failure(Exception("模型未返回有效内容，请稍后重试。"))

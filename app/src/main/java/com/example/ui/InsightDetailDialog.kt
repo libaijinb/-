@@ -93,13 +93,16 @@ fun InsightDetailDialog(
     val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
 
     var editedContent by remember(latestInsight.content) { mutableStateOf(latestInsight.content) }
+    val aiJobs by viewModel.aiJobs.collectAsStateWithLifecycle()
+    val guideJobKey = "insight_guide_${latestInsight.id}"
+    val guideJob = aiJobs[guideJobKey]
+    val isGuideRunning = guideJob?.status == AiJobStatus.RUNNING
+    val guideError = if (guideJob?.status == AiJobStatus.ERROR) guideJob.errorMessage else null
+    val streamingPartial = if (isGuideRunning) guideJob?.partialText?.takeIf { it.isNotBlank() } else null
+
     var showDomainEditor by remember { mutableStateOf(false) }
-    var aiGuideContent by remember(latestInsight.aiActionGuide) { mutableStateOf(latestInsight.aiActionGuide) }
-    var guideError by remember(latestInsight.id) { mutableStateOf<String?>(null) }
-    var isGenerating by remember(latestInsight.id) { mutableStateOf(false) }
+    val aiGuideContent = streamingPartial ?: latestInsight.aiActionGuide
     var customRequest by remember(latestInsight.id) { mutableStateOf("") }
-    var isRefining by remember(latestInsight.id) { mutableStateOf(false) }
-    val currentInsight by rememberUpdatedState(latestInsight)
     val showToast = LocalLiquidToast.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -161,7 +164,7 @@ fun InsightDetailDialog(
                     )
                 }
 
-                if (aiGuideContent == null && !isGenerating) {
+                if (aiGuideContent == null && !isGuideRunning) {
                     if (guideError != null) {
                         LiquidInsetGroupedSection(tintColor = DangerColor.copy(alpha = 0.08f)) {
                             Text(
@@ -175,26 +178,9 @@ fun InsightDetailDialog(
                     }
                     LiquidButton(
                         onClick = {
-                            if (isGenerating) return@LiquidButton
-                            guideError = null
-                            isGenerating = true
-                            val targetContent = currentInsight.content
-                            coroutineScope.launch {
-                                try {
-                                    val result = AiApiClient.generateInsightActionGuide(targetContent)
-                                    result.onSuccess { updatedText ->
-                                        guideError = null
-                                        aiGuideContent = updatedText
-                                        viewModel.updateInsight(currentInsight.copy(aiActionGuide = updatedText))
-                                    }.onFailure { err ->
-                                        val msg = err.message ?: "生成失败，请检查系统设置中的 API 密钥。"
-                                        guideError = msg
-                                        showToast(msg)
-                                    }
-                                } finally {
-                                    isGenerating = false
-                                }
-                            }
+                            if (isGuideRunning) return@LiquidButton
+                            viewModel.generateInsightActionGuideAsync(latestInsight.id)
+                            showToast("已提交后台生成，可随时关闭页面")
                         },
                         height = 44.dp,
                         modifier = Modifier.fillMaxWidth()
@@ -208,7 +194,7 @@ fun InsightDetailDialog(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                } else if (isGenerating) {
+                } else if (aiGuideContent == null && isGuideRunning) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center,
@@ -216,11 +202,19 @@ fun InsightDetailDialog(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), color = AccentColor, strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(t("正在生成行动指南…", "AI is thinking…", viewModel), color = MutedColor, fontSize = 13.5.sp)
+                        Text(
+                            t("正在后台生成行动指南…（可随时关闭，完成后自动保存）", "Generating in background…", viewModel),
+                            color = MutedColor,
+                            fontSize = 13.sp
+                        )
                     }
                 } else if (aiGuideContent != null) {
                     LiquidInsetGroupedSection(
-                        title = t("知行合一行动指南", "Action Guide", viewModel),
+                        title = if (isGuideRunning) {
+                            t("知行合一行动指南 · 正在流式生成…", "Action Guide · Streaming…", viewModel)
+                        } else {
+                            t("知行合一行动指南", "Action Guide", viewModel)
+                        },
                         tintColor = Color(0xFFFFFFFF)
                     ) {
                         Box(modifier = Modifier.padding(16.dp)) {
@@ -274,38 +268,16 @@ fun InsightDetailDialog(
                                     }
                                 }
                         )
-                        if (isRefining) {
+                        if (isGuideRunning) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), color = AccentColor, strokeWidth = 2.dp)
                         } else {
                             LiquidIconOrb(
                                 onClick = {
-                                    if (isRefining || customRequest.isBlank()) return@LiquidIconOrb
-                                    guideError = null
-                                    isRefining = true
+                                    if (isGuideRunning || customRequest.isBlank()) return@LiquidIconOrb
                                     val reqText = customRequest
-                                    val targetContent = currentInsight.content
-                                    val targetGuide = aiGuideContent.orEmpty()
-                                    coroutineScope.launch {
-                                        try {
-                                            val result = AiApiClient.refineInsightActionGuide(
-                                                insightContent = targetContent,
-                                                currentGuide = targetGuide,
-                                                customRequest = reqText
-                                            )
-                                            result.onSuccess { response ->
-                                                guideError = null
-                                                aiGuideContent = response
-                                                viewModel.updateInsight(currentInsight.copy(aiActionGuide = response))
-                                                customRequest = ""
-                                            }.onFailure { err ->
-                                                val msg = err.message ?: "微调失败，请稍后重试。"
-                                                guideError = msg
-                                                showToast(msg)
-                                            }
-                                        } finally {
-                                            isRefining = false
-                                        }
-                                    }
+                                    customRequest = ""
+                                    viewModel.refineInsightActionGuideAsync(latestInsight.id, reqText)
+                                    showToast("已提交后台微调，可随时关闭页面")
                                 },
                                 contentDescription = "发送请求",
                                 size = 42.dp,

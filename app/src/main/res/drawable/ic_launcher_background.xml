@@ -5,6 +5,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 冰雾液态玻璃主题基底：清透冰川蓝 → 珍珠白 → 翡翠薄荷渐变 -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -13,15 +15,52 @@
                 android:startY="0"
                 android:endX="108"
                 android:endY="108">
-                <item android:color="#0B0D19" android:offset="0.0"/>
-                <item android:color="#1A1C29" android:offset="1.0"/>
+                <item android:color="#E8F3FF" android:offset="0.0" />
+                <item android:color="#F5FAFF" android:offset="0.48" />
+                <item android:color="#DFF7EE" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Subtle grid lines for techno futuristic vibe -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M18,0 L18,108 M36,0 L36,108 M54,0 L54,108 M72,0 L72,108 M90,0 L90,108 M0,18 L108,18 M0,36 L108,36 M0,54 L108,54 M0,72 L108,72 M0,90 L108,90"
-        android:strokeWidth="0.5"
-        android:strokeColor="#15FFFFFF" />
+
+    <!-- 左上环境冰蓝折射光球 -->
+    <path android:pathData="M-10,-10h86v86h-86z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="26"
+                android:centerY="24"
+                android:gradientRadius="48">
+                <item android:color="#5838BDF8" android:offset="0.0" />
+                <item android:color="#0038BDF8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 右下环境翡翠生长光球 -->
+    <path android:pathData="M32,32h86v86h-86z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="82"
+                android:centerY="84"
+                android:gradientRadius="46">
+                <item android:color="#4D10B981" android:offset="0.0" />
+                <item android:color="#0010B981" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 中心珍珠高光柔化层 -->
+    <path android:pathData="M14,14h80v80h-80z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="46"
+                android:gradientRadius="42">
+                <item android:color="#75FFFFFF" android:offset="0.0" />
+                <item android:color="#00FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

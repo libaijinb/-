@@ -471,8 +471,22 @@ fun SettingsScreen(
             }
 
             item {
-                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    Text("LifeOS Mentor · 知行合一个人成长系统", fontSize = 12.sp, color = MutedColor)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        "LifeOS Mentor v${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE})",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Fg2Color
+                    )
+                    Text(
+                        "冰雾液态玻璃架构 · SSE 流式后台 AI 引擎",
+                        fontSize = 11.5.sp,
+                        color = MutedColor
+                    )
                 }
             }
         }

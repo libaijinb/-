@@ -122,6 +122,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1404,6 +1406,10 @@ fun ReviewWorkspaceScreen(
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var actionFilter by rememberSaveable { mutableIntStateOf(0) } // 0=全部, 1=待办, 2=已完成, 3=逾期
     var domainEditorTarget by remember { mutableStateOf<DomainEditorTarget?>(null) }
+    var longPressTask by remember { mutableStateOf<LearningTaskEntity?>(null) }
+    var pendingDeleteTask by remember { mutableStateOf<LearningTaskEntity?>(null) }
+    var longPressHabit by remember { mutableStateOf<HabitEntity?>(null) }
+    var pendingDeleteHabit by remember { mutableStateOf<HabitEntity?>(null) }
     // iOS 提醒事项级勾选延时态：taskId -> false(打勾+划线停留中) / true(平滑淡出折叠中)
     val completingTasks = remember { mutableStateMapOf<Int, Boolean>() }
     val actionScope = rememberCoroutineScope()
@@ -1520,7 +1526,9 @@ fun ReviewWorkspaceScreen(
                                                         "ACTION", task.id, task.title, task.primaryDomainId,
                                                         task.secondaryDomainIds.toDomainIdList()
                                                     )
-                                                }
+                                                },
+                                                onLongClick = { longPressTask = task },
+                                                onDelete = { pendingDeleteTask = task }
                                             )
                                             if (index < filteredTasks.lastIndex) {
                                                 LiquidGroupedDivider(startIndent = 52.dp)
@@ -1615,7 +1623,9 @@ fun ReviewWorkspaceScreen(
                                             viewModel.removeFromToday("habit", habit.id)
                                             showToast("已移出今日工作区")
                                         }
-                                    }
+                                    },
+                                    onLongClick = { longPressHabit = habit },
+                                    onDelete = { pendingDeleteHabit = habit }
                                 )
                                 if (index < habits.lastIndex) {
                                     LiquidGroupedDivider(startIndent = 52.dp)
@@ -1685,6 +1695,213 @@ fun ReviewWorkspaceScreen(
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    longPressTask?.let { task ->
+        val inToday = dailyItems.todayItem("action", task.id) != null
+        val domainName = resolveDomainDisplayName(
+            task.primaryDomainId.ifBlank { task.domains.substringBefore(',') },
+            activeDomains
+        )
+        LiquidBottomSheet(
+            onDismissRequest = { longPressTask = null },
+            title = task.title,
+            subtitle = "$domainName · ${if (task.isCompleted) "已完成" else "待推进"} · ${task.estimatedMinutes} 分钟"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidButton(
+                    onClick = {
+                        if (inToday) {
+                            viewModel.removeFromToday("action", task.id)
+                            showToast("已移出今日工作区")
+                        } else {
+                            viewModel.addToToday("action", task.id)
+                            showToast("已加入今日工作区")
+                        }
+                        longPressTask = null
+                    },
+                    height = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (inToday) "移出今日工作区" else "加入今日工作区", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LiquidButton(
+                    onClick = {
+                        longPressTask = null
+                        domainEditorTarget = DomainEditorTarget(
+                            "ACTION", task.id, task.title, task.primaryDomainId,
+                            task.secondaryDomainIds.toDomainIdList()
+                        )
+                    },
+                    height = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("编辑所属领域", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LiquidButton(
+                    onClick = {
+                        viewModel.toggleTask(task)
+                        showToast(if (task.isCompleted) "已恢复为待办" else "已完成行动「${task.title}」")
+                        longPressTask = null
+                    },
+                    height = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (task.isCompleted) "恢复为待办" else "标记为已完成", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LiquidButton(
+                    onClick = {
+                        longPressTask = null
+                        pendingDeleteTask = task
+                    },
+                    height = 44.dp,
+                    tint = DangerColor,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("彻底删除行动", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    longPressHabit?.let { habit ->
+        val inToday = dailyItems.todayItem("habit", habit.id) != null
+        val isHabitDoneToday = habitCheckIns.any { it.habitId == habit.id && it.date == today }
+        val domainName = resolveDomainDisplayName(
+            habit.primaryDomainId.ifBlank { habit.domains.substringBefore(',') },
+            activeDomains
+        )
+        LiquidBottomSheet(
+            onDismissRequest = { longPressHabit = null },
+            title = habit.title,
+            subtitle = "$domainName · ${if (habit.frequency == "daily") "每天" else habit.frequency}"
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidButton(
+                    onClick = {
+                        if (inToday) {
+                            viewModel.removeFromToday("habit", habit.id)
+                            showToast("已移出今日工作区")
+                        } else {
+                            viewModel.addToToday("habit", habit.id)
+                            showToast("已加入今日工作区")
+                        }
+                        longPressHabit = null
+                    },
+                    height = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (inToday) "移出今日工作区" else "加入今日工作区", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LiquidButton(
+                    onClick = {
+                        longPressHabit = null
+                        domainEditorTarget = DomainEditorTarget(
+                            "HABIT", habit.id, habit.title, habit.primaryDomainId,
+                            habit.secondaryDomainIds.toDomainIdList()
+                        )
+                    },
+                    height = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("编辑所属领域", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LiquidButton(
+                    onClick = {
+                        viewModel.toggleHabit(habit)
+                        showToast(if (isHabitDoneToday) "已取消今日打卡" else "习惯「${habit.title}」今日打卡 +1")
+                        longPressHabit = null
+                    },
+                    height = 44.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isHabitDoneToday) "取消今日打卡" else "完成今日打卡", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                LiquidButton(
+                    onClick = {
+                        longPressHabit = null
+                        pendingDeleteHabit = habit
+                    },
+                    height = 44.dp,
+                    tint = DangerColor,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("彻底删除习惯", fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    pendingDeleteTask?.let { task ->
+        LiquidDialogShell(
+            onDismissRequest = { pendingDeleteTask = null },
+            title = "删除行动？",
+            subtitle = "此操作不可恢复",
+            footer = {
+                LiquidButton(
+                    onClick = { pendingDeleteTask = null },
+                    height = 40.dp,
+                    horizontalPadding = 16.dp
+                ) {
+                    Text("取消", fontSize = 13.sp)
+                }
+                LiquidButton(
+                    onClick = {
+                        viewModel.deleteTask(task)
+                        pendingDeleteTask = null
+                        showToast("已删除行动「${task.title}」")
+                    },
+                    height = 40.dp,
+                    horizontalPadding = 18.dp,
+                    tint = DangerColor
+                ) {
+                    Text("彻底删除", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        ) {
+            Text(
+                text = "将永久删除行动「${task.title}」，并同步移出今日工作区与本地知识库关联。",
+                color = MutedColor,
+                fontSize = 14.sp,
+                lineHeight = 20.sp
+            )
+        }
+    }
+
+    pendingDeleteHabit?.let { habit ->
+        LiquidDialogShell(
+            onDismissRequest = { pendingDeleteHabit = null },
+            title = "删除习惯？",
+            subtitle = "此操作不可恢复",
+            footer = {
+                LiquidButton(
+                    onClick = { pendingDeleteHabit = null },
+                    height = 40.dp,
+                    horizontalPadding = 16.dp
+                ) {
+                    Text("取消", fontSize = 13.sp)
+                }
+                LiquidButton(
+                    onClick = {
+                        viewModel.deleteHabit(habit)
+                        pendingDeleteHabit = null
+                        showToast("已删除习惯「${habit.title}」")
+                    },
+                    height = 40.dp,
+                    horizontalPadding = 18.dp,
+                    tint = DangerColor
+                ) {
+                    Text("彻底删除", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        ) {
+            Text(
+                text = "将永久删除习惯「${habit.title}」及其历史打卡记录，并同步移出今日工作区。",
+                color = MutedColor,
+                fontSize = 14.sp,
+                lineHeight = 20.sp
+            )
+        }
     }
 
     domainEditorTarget?.let { target ->
@@ -2251,6 +2468,7 @@ private fun TodayHabitCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HabitRow(
     habit: HabitEntity,
@@ -2260,9 +2478,12 @@ private fun HabitRow(
     onRemove: (() -> Unit)? = null,
     onEditDomains: (() -> Unit)? = null,
     todayItem: DailyWorkspaceItemEntity? = null,
-    onToggleToday: (() -> Unit)? = null
+    onToggleToday: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val domainLabel = resolveDomainDisplayName(
         habit.primaryDomainId.ifBlank { habit.domains.substringBefore(',') },
         LocalActiveDomains.current
@@ -2277,7 +2498,15 @@ private fun HabitRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .combinedClickable(
+                onClick = onToggle,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2320,7 +2549,7 @@ private fun HabitRow(
             Spacer(Modifier.width(6.dp))
             TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
         }
-        if (onEditDomains != null || onRemove != null) {
+        if (onEditDomains != null || onRemove != null || onDelete != null) {
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "习惯操作", tint = MutedColor, modifier = Modifier.size(18.dp))
@@ -2345,6 +2574,15 @@ private fun HabitRow(
                             onClick = {
                                 menuExpanded = false
                                 onRemove()
+                            }
+                        )
+                    }
+                    if (onDelete != null) {
+                        DropdownMenuItem(
+                            text = { Text("删除习惯", color = DangerColor, fontSize = 13.5.sp) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
                             }
                         )
                     }
@@ -3409,7 +3647,7 @@ private fun RowScope.SummaryMetric(value: String, label: String, valueColor: Col
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ActionRow(
     task: LearningTaskEntity,
@@ -3417,7 +3655,9 @@ private fun ActionRow(
     visuallyCompleted: Boolean = task.isCompleted,
     todayItem: DailyWorkspaceItemEntity? = null,
     onToggleToday: (() -> Unit)? = null,
-    onEditDomains: (() -> Unit)? = null
+    onEditDomains: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     val isOverdue = !visuallyCompleted && task.dueDate.isNotBlank() && task.dueDate < todayStr
@@ -3426,6 +3666,7 @@ private fun ActionRow(
         LocalActiveDomains.current
     )
     var menuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val rowAlpha by animateFloatAsState(
         targetValue = if (visuallyCompleted) 0.62f else 1f,
         animationSpec = tween(220),
@@ -3436,6 +3677,15 @@ private fun ActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(rowAlpha)
+            .combinedClickable(
+                onClick = onToggle,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3501,7 +3751,7 @@ private fun ActionRow(
             Spacer(Modifier.width(6.dp))
             TodayMembershipButton(todayItem = todayItem, onClick = onToggleToday)
         }
-        if (onEditDomains != null) {
+        if (onEditDomains != null || onDelete != null) {
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "行动操作", tint = MutedColor, modifier = Modifier.size(18.dp))
@@ -3511,13 +3761,24 @@ private fun ActionRow(
                     onDismissRequest = { menuExpanded = false },
                     modifier = Modifier.background(Color(0xF8F7FAFF))
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("编辑领域", color = FgColor, fontSize = 13.5.sp) },
-                        onClick = {
-                            menuExpanded = false
-                            onEditDomains()
-                        }
-                    )
+                    if (onEditDomains != null) {
+                        DropdownMenuItem(
+                            text = { Text("编辑领域", color = FgColor, fontSize = 13.5.sp) },
+                            onClick = {
+                                menuExpanded = false
+                                onEditDomains()
+                            }
+                        )
+                    }
+                    if (onDelete != null) {
+                        DropdownMenuItem(
+                            text = { Text("删除行动", color = DangerColor, fontSize = 13.5.sp) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
         }

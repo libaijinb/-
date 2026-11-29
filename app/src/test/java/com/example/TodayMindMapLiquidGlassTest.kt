@@ -765,6 +765,16 @@ class TodayMindMapLiquidGlassTest {
 
         val http429 = retrofit2.HttpException(retrofit2.Response.error<String>(429, okhttp3.ResponseBody.create(null, "")))
         assertTrue(com.example.api.AiApiClient.readableApiError(http429).contains("429"))
+
+        val http503 = retrofit2.HttpException(retrofit2.Response.error<String>(503, okhttp3.ResponseBody.create(null, "")))
+        val msg503 = com.example.api.AiApiClient.readableApiError(http503)
+        assertTrue(msg503.contains("503") && msg503.contains("模型"))
+
+        val sseDelta = com.example.api.AiApiClient.parseSseChunkText(
+            """data: {"choices":[{"index":0,"delta":{"content":"知行合一"}}]}"""
+        )
+        assertEquals("知行合一", sseDelta)
+        assertEquals(null, com.example.api.AiApiClient.parseSseChunkText("data: [DONE]"))
     }
 
     @Test

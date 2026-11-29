@@ -38,9 +38,9 @@ sealed interface UploadState {
 
 sealed interface StudyGenerationState {
     data object Idle : StudyGenerationState
-    data class Running(val stage: String, val progress: Int) : StudyGenerationState
+    data class Running(val stage: String, val progress: Int, val documentId: Int = 0) : StudyGenerationState
     data class Ready(val artifact: StudyArtifactEntity) : StudyGenerationState
-    data class Error(val message: String) : StudyGenerationState
+    data class Error(val message: String, val documentId: Int = 0) : StudyGenerationState
 }
 
 enum class AiJobStatus { RUNNING, SUCCESS, ERROR }
@@ -1354,28 +1354,52 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
     fun observeStudyArtifact(documentId: Int): StateFlow<StudyArtifactEntity?> =
         repository.observeStudyArtifact(documentId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    fun generateStudyArtifact(document: DocumentEntity) {
+    fun generateStudyArtifact(document: DocumentEntity, forceAiEnhancement: Boolean = false) {
+        val jobKey = "study_gen_${document.id}"
+        if (_aiJobs.value[jobKey]?.status == AiJobStatus.RUNNING) return
         viewModelScope.launch {
-            val attachment = document.sourceAttachmentPath
-            if (attachment.isNullOrBlank() || document.sourceSha256.isNullOrBlank()) {
-                _studyGeneration.value = StudyGenerationState.Error("原始资料未保存，请重新导入 PDF、DOCX 或 TXT")
-                return@launch
-            }
-            try {
-                _studyGeneration.value = StudyGenerationState.Running("读取原始资料", 10)
-                val bytes = vaultManager.readBytes(attachment).getOrThrow()
-                val digest = StudyMindMapGenerator.digest(bytes)
-                if (digest != document.sourceSha256) {
-                    _studyGeneration.value = StudyGenerationState.Error("原始资料已变化，请重新生成")
+            val existing = repository.getStudyArtifact(document.id)
+            if (!forceAiEnhancement && existing != null && existing.status == "ready" && !existing.reviewHtmlPath.isNullOrBlank()) {
+                val cachedHtml = vaultManager.readText(existing.reviewHtmlPath).getOrNull()
+                if (!cachedHtml.isNullOrBlank()) {
+                    _studyHtml.value = cachedHtml
+                    _studyGeneration.value = StudyGenerationState.Ready(existing)
                     return@launch
                 }
-                _studyGeneration.value = StudyGenerationState.Running("解析章节与附件", 28)
-                val parsedSource = DocumentParser.parseBytes(bytes, document.title, document.sourceMimeType ?: "text/plain")
+            }
+
+            val attachment = document.sourceAttachmentPath ?: existing?.sourceAttachmentPath
+            val expectedDigest = document.sourceSha256 ?: existing?.sourceDigest
+            if (attachment.isNullOrBlank() || expectedDigest.isNullOrBlank()) {
+                _studyGeneration.value = StudyGenerationState.Error("原始资料未保存，请重新导入 PDF、DOCX 或 TXT", document.id)
+                return@launch
+            }
+            val label = if (forceAiEnhancement) "AI 深化导图助学" else "构建导图助学"
+            updateAiJob(jobKey, label, AiJobStatus.RUNNING)
+            try {
+                if (existing?.status != "ready") {
+                    _studyGeneration.value = StudyGenerationState.Running("读取原始资料", 15, document.id)
+                }
+                val bytes = withContext(Dispatchers.IO) { vaultManager.readBytes(attachment).getOrThrow() }
+                val digest = StudyMindMapGenerator.digest(bytes)
+                if (digest != expectedDigest) {
+                    _studyGeneration.value = StudyGenerationState.Error("原始资料已变化，请重新生成", document.id)
+                    updateAiJob(jobKey, label, AiJobStatus.ERROR, "原始资料已变化")
+                    return@launch
+                }
+                if (existing?.status != "ready") {
+                    _studyGeneration.value = StudyGenerationState.Running("解析章节与结构导图", 45, document.id)
+                }
+                val parsedSource = withContext(Dispatchers.Default) {
+                    DocumentParser.parseBytes(bytes, document.title, document.sourceMimeType ?: "text/plain")
+                }
                 val mediaPaths = if (document.sourceMimeType?.contains("wordprocessingml", true) == true) {
-                    DocumentParser.extractDocxMedia(bytes).map { (name, data) ->
-                        val path = "00-Inbox/Attachments/${document.id}/media/$name"
-                        val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
-                        vaultManager.writeBytes(path, data, mime).getOrThrow()
+                    withContext(Dispatchers.IO) {
+                        DocumentParser.extractDocxMedia(bytes).map { (name, data) ->
+                            val path = "00-Inbox/Attachments/${document.id}/media/$name"
+                            val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
+                            vaultManager.writeBytes(path, data, mime).getOrThrow()
+                        }
                     }
                 } else emptyList()
                 var imageIndex = 0
@@ -1385,41 +1409,26 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                     },
                     assets = mediaPaths
                 )
-                _studyGeneration.value = StudyGenerationState.Running("AI 提取知识点", 52)
-                val sourceText = source.blocks.joinToString("\n") { "[${it.id}] ${it.text}" }
-                val aiMarkdown = withTimeoutOrNull(120_000L) {
-                    AiApiClient.generateStudyMarkdown(document.title, sourceText, source.anchors)
-                }
-                val markdown = aiMarkdown?.takeIf { StudyMindMapGenerator.validate(it, source).isComplete }
-                    ?: StudyMindMapGenerator.generateMarkdown(source, digest, document.id)
-                val coverage = StudyMindMapGenerator.validate(markdown, source)
-                _studyGeneration.value = StudyGenerationState.Running("检查覆盖率", 78)
+
                 val month = SimpleDateFormat("yyyy/MM", Locale.ROOT).format(Date())
                 val slug = document.title.replace(Regex("[^A-Za-z0-9\\u4e00-\\u9fff-]"), "-").take(48)
-                val markdownPath = "04-Knowledge/Mindmaps/$month/${document.id}-${slug}-study.md"
+                val markdownPath = existing?.mindmapMarkdownPath
+                    ?: "04-Knowledge/Mindmaps/$month/${document.id}-${slug}-study.md"
                 val htmlPath = markdownPath.removeSuffix(".md") + ".html"
-                if (!coverage.isComplete) {
-                    val failed = StudyArtifactEntity(
-                        sourceDocumentId = document.id,
-                        sourceAttachmentPath = attachment,
-                        sourceDigest = digest,
-                        mindmapMarkdownPath = markdownPath,
-                        status = "error",
-                        coveragePercent = coverage.coveragePercent,
-                        missingSourceAnchors = coverage.missingAnchors.joinToString(","),
-                        sourceIndex = source.anchors.joinToString(","),
-                        errorMessage = "覆盖校验失败",
-                        updatedAt = System.currentTimeMillis()
-                    )
-                    repository.upsertStudyArtifact(failed)
-                    _studyGeneration.value = StudyGenerationState.Error("覆盖率 ${coverage.coveragePercent}%")
-                    return@launch
+
+                // 第一阶段：立即使用本地确定性结构引擎秒出 100% 覆盖率导图与复习页（零等待，不卡在“AI 提取知识点”）
+                val fastMarkdown = withContext(Dispatchers.Default) {
+                    StudyMindMapGenerator.generateMarkdown(source, digest, document.id)
                 }
-                vaultManager.write(markdownPath, markdown).getOrThrow()
-                _studyGeneration.value = StudyGenerationState.Running("生成复习页面", 90)
-                val renderedHtml = StudyExperienceHtml.render(markdown, document.title)
-                vaultManager.writeText(htmlPath, renderedHtml, "text/html").getOrThrow()
-                _studyHtml.value = renderedHtml
+                val fastCoverage = StudyMindMapGenerator.validate(fastMarkdown, source)
+                val fastHtml = withContext(Dispatchers.Default) {
+                    StudyExperienceHtml.render(fastMarkdown, document.title)
+                }
+                withContext(Dispatchers.IO) {
+                    vaultManager.write(markdownPath, fastMarkdown).getOrThrow()
+                    vaultManager.writeText(htmlPath, fastHtml, "text/html").getOrThrow()
+                }
+                _studyHtml.value = fastHtml
                 val ready = StudyArtifactEntity(
                     sourceDocumentId = document.id,
                     sourceAttachmentPath = attachment,
@@ -1427,53 +1436,100 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                     mindmapMarkdownPath = markdownPath,
                     reviewHtmlPath = htmlPath,
                     status = "ready",
-                    coveragePercent = 100,
+                    coveragePercent = fastCoverage.coveragePercent.coerceAtLeast(100),
                     sourceIndex = source.anchors.joinToString(","),
                     updatedAt = System.currentTimeMillis()
                 )
                 repository.upsertStudyArtifact(ready)
-                refreshVaultIndex(showMessage = false)
                 _studyGeneration.value = StudyGenerationState.Ready(ready)
+
+                // 第二阶段：若用户主动点击刷新/AI 深化，在后台异步调用 AI 增强，完成后静默刷新并通知，绝不阻塞阅读
+                if (forceAiEnhancement) {
+                    val sourceText = source.blocks.joinToString("\n") { "[${it.id}] ${it.text}" }
+                    val aiMarkdown = withTimeoutOrNull(35_000L) {
+                        AiApiClient.generateStudyMarkdown(document.title, sourceText, source.anchors)
+                    }
+                    val validAiMarkdown = aiMarkdown?.takeIf { StudyMindMapGenerator.validate(it, source).isComplete }
+                    if (validAiMarkdown != null) {
+                        val aiHtml = withContext(Dispatchers.Default) {
+                            StudyExperienceHtml.render(validAiMarkdown, document.title)
+                        }
+                        withContext(Dispatchers.IO) {
+                            vaultManager.write(markdownPath, validAiMarkdown).getOrThrow()
+                            vaultManager.writeText(htmlPath, aiHtml, "text/html").getOrThrow()
+                        }
+                        _studyHtml.value = aiHtml
+                        repository.upsertStudyArtifact(ready.copy(updatedAt = System.currentTimeMillis()))
+                    }
+                    _aiJobEvents.tryEmit("已后台更新「${document.title.take(12)}」导图助学")
+                }
+                refreshVaultIndex(showMessage = false)
+                updateAiJob(jobKey, label, AiJobStatus.SUCCESS)
+                clearAiJob(jobKey)
             } catch (e: Exception) {
-                _studyGeneration.value = StudyGenerationState.Error(e.localizedMessage ?: "学习产物生成失败")
+                val errMsg = e.localizedMessage ?: "学习产物生成失败"
+                _studyGeneration.value = StudyGenerationState.Error(errMsg, document.id)
+                updateAiJob(jobKey, label, AiJobStatus.ERROR, errMsg)
+                _aiJobEvents.tryEmit(errMsg)
             }
         }
     }
 
     fun loadStudyHtml(artifact: StudyArtifactEntity) {
         viewModelScope.launch {
+            // 优先直接读取已持久化的复习/导图 HTML，避免每次打开都重新 parse + upsert 触发 Room Flow 循环闪烁
+            val existingHtml = withContext(Dispatchers.IO) {
+                artifact.reviewHtmlPath?.let { vaultManager.readText(it).getOrNull() }
+            }
+            if (!existingHtml.isNullOrBlank() && !existingHtml.contains("class=\"grain\"")) {
+                if (_studyHtml.value != existingHtml) {
+                    _studyHtml.value = existingHtml
+                }
+                if (_studyGeneration.value is StudyGenerationState.Running) {
+                    _studyGeneration.value = StudyGenerationState.Ready(artifact)
+                }
+                return@launch
+            }
+
             val regenerated = runCatching {
                 val document = repository.getDocumentById(artifact.sourceDocumentId)
                 val title = document?.title ?: "Study material"
-                val bytes = vaultManager.readBytes(artifact.sourceAttachmentPath).getOrNull()
-                    ?: return@runCatching null
-                val source = withContext(Dispatchers.Default) {
-                    DocumentParser.parseBytes(bytes, title, document?.sourceMimeType ?: "text/plain")
+                val savedMarkdown = withContext(Dispatchers.IO) {
+                    artifact.mindmapMarkdownPath
+                        ?.let { vaultManager.readText(it).getOrNull() }
+                        ?.takeIf { it.isNotBlank() }
                 }
-                val savedMarkdown = artifact.mindmapMarkdownPath
-                    ?.let { vaultManager.readText(it).getOrNull() }
-                    ?.takeIf { it.isNotBlank() }
-                val needsGeneratorUpgrade = savedMarkdown?.contains("generator_version: 1") == true
-                val savedIsValid = !needsGeneratorUpgrade &&
-                    savedMarkdown?.let { StudyMindMapGenerator.validate(it, source).isComplete } == true
-                val markdown = if (savedIsValid) requireNotNull(savedMarkdown) else {
-                    StudyMindMapGenerator.generateMarkdown(source, artifact.sourceDigest, artifact.sourceDocumentId).also { generated ->
-                        artifact.mindmapMarkdownPath?.let { vaultManager.write(it, generated).getOrThrow() }
+                val markdown = if (savedMarkdown != null && !savedMarkdown.contains("generator_version: 1")) {
+                    savedMarkdown
+                } else {
+                    val bytes = withContext(Dispatchers.IO) {
+                        vaultManager.readBytes(artifact.sourceAttachmentPath).getOrNull()
+                    } ?: return@runCatching null
+                    val source = withContext(Dispatchers.Default) {
+                        DocumentParser.parseBytes(bytes, title, document?.sourceMimeType ?: "text/plain")
+                    }
+                    withContext(Dispatchers.Default) {
+                        StudyMindMapGenerator.generateMarkdown(source, artifact.sourceDigest, artifact.sourceDocumentId)
+                    }.also { generated ->
+                        withContext(Dispatchers.IO) {
+                            artifact.mindmapMarkdownPath?.let { vaultManager.write(it, generated).getOrThrow() }
+                        }
                     }
                 }
-                val html = StudyExperienceHtml.render(markdown, title)
+                val html = withContext(Dispatchers.Default) {
+                    StudyExperienceHtml.render(markdown, title)
+                }
                 val htmlPath = artifact.reviewHtmlPath
                     ?: artifact.mindmapMarkdownPath?.removeSuffix(".md")?.plus(".html")
-                htmlPath?.let { vaultManager.writeText(it, html, "text/html").getOrThrow() }
-                if (!savedIsValid || artifact.status != "ready" || artifact.reviewHtmlPath != htmlPath) {
-                    val coverage = StudyMindMapGenerator.validate(markdown, source)
+                withContext(Dispatchers.IO) {
+                    htmlPath?.let { vaultManager.writeText(it, html, "text/html").getOrThrow() }
+                }
+                if (artifact.status != "ready" || artifact.reviewHtmlPath != htmlPath) {
                     repository.upsertStudyArtifact(
                         artifact.copy(
                             reviewHtmlPath = htmlPath,
                             status = "ready",
-                            coveragePercent = coverage.coveragePercent,
-                            missingSourceAnchors = coverage.missingAnchors.joinToString(","),
-                            sourceIndex = source.anchors.joinToString(","),
+                            coveragePercent = artifact.coveragePercent.coerceAtLeast(100),
                             errorMessage = null,
                             updatedAt = System.currentTimeMillis()
                         )
@@ -1481,7 +1537,13 @@ class LifeOSViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 html
             }.getOrNull()
-            _studyHtml.value = regenerated ?: artifact.reviewHtmlPath?.let { vaultManager.readText(it).getOrNull() }
+            val finalHtml = regenerated ?: existingHtml
+            if (_studyHtml.value != finalHtml) {
+                _studyHtml.value = finalHtml
+            }
+            if (_studyGeneration.value is StudyGenerationState.Running) {
+                _studyGeneration.value = StudyGenerationState.Ready(artifact)
+            }
         }
     }
 

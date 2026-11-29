@@ -120,7 +120,8 @@ fun DocumentReaderScreen(
     val documents by viewModel.documents.collectAsStateWithLifecycle()
     val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
     val studyState by viewModel.studyGeneration.collectAsStateWithLifecycle()
-    val studyArtifact by viewModel.observeStudyArtifact(doc.id).collectAsStateWithLifecycle()
+    val studyArtifactFlow = remember(doc.id) { viewModel.observeStudyArtifact(doc.id) }
+    val studyArtifact by studyArtifactFlow.collectAsStateWithLifecycle()
 
     val latestDoc = remember(documents, doc) { documents.firstOrNull { it.id == doc.id } ?: doc }
     val effectiveDoc = remember(latestDoc, studyArtifact) {
@@ -340,18 +341,24 @@ fun DocumentReaderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (studyState is StudyGenerationState.Running) {
+                    val isThisDocRunning = (studyState as? StudyGenerationState.Running)?.let {
+                        (it.documentId == 0 || it.documentId == doc.id) && studyArtifact?.status != "ready"
+                    } == true
+                    val thisDocError = (studyState as? StudyGenerationState.Error)?.takeIf {
+                        (it.documentId == 0 || it.documentId == doc.id) && studyArtifact?.status != "ready"
+                    }
+                    if (isThisDocRunning) {
                         val running = studyState as StudyGenerationState.Running
                         LinearProgressIndicator(
                             progress = { running.progress / 100f },
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(running.stage, color = MutedColor, fontSize = 12.sp)
-                    } else if (studyState is StudyGenerationState.Error) {
-                        Text((studyState as StudyGenerationState.Error).message, color = DangerColor, fontSize = 12.sp)
+                    } else if (thisDocError != null) {
+                        Text(thisDocError.message, color = DangerColor, fontSize = 12.sp)
                     }
 
                     Row(
@@ -359,38 +366,41 @@ fun DocumentReaderScreen(
                             .fillMaxWidth()
                             .widthIn(max = 720.dp)
                             .align(Alignment.CenterHorizontally),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LiquidButton(
                             onClick = onStartCoaching,
                             backdrop = readerContentBackdrop,
                             height = 46.dp,
+                            horizontalPadding = 12.dp,
                             tint = AccentColor,
-                            modifier = Modifier.weight(1.3f)
+                            modifier = Modifier.weight(1.22f)
                         ) {
-                            Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Text("AI 导师对话", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("AI 导师对话", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
                         }
                         if (effectiveDoc.sourceAttachmentPath != null) {
                             LiquidButton(
                                 onClick = { onGenerateStudy(effectiveDoc) },
                                 backdrop = readerContentBackdrop,
                                 height = 46.dp,
-                                enabled = studyState !is StudyGenerationState.Running,
-                                modifier = Modifier.weight(1f)
+                                horizontalPadding = 10.dp,
+                                enabled = !isThisDocRunning,
+                                modifier = Modifier.weight(1.03f)
                             ) {
-                                Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("导图助学", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text("导图助学", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                             LiquidButton(
                                 onClick = { onOpenReview(effectiveDoc) },
                                 backdrop = readerContentBackdrop,
                                 height = 46.dp,
-                                modifier = Modifier.weight(0.9f)
+                                horizontalPadding = 10.dp,
+                                modifier = Modifier.weight(0.78f)
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("复习", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text("复习", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                     }

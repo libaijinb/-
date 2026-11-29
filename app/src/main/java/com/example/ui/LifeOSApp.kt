@@ -192,6 +192,7 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
     var quickCaptureMode by remember { mutableStateOf(QuickCaptureMode.FLASH_NOTE) }
     var selectedDocForDetail by remember { mutableStateOf<DocumentEntity?>(null) }
     var studyDoc by remember { mutableStateOf<DocumentEntity?>(null) }
+    var studyInitialTab by remember { mutableIntStateOf(0) }
     var showAddInsightDialog by remember { mutableStateOf(false) }
     var isTodayMindMapVisible by rememberSaveable { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<LiquidToastMessage?>(null) }
@@ -376,10 +377,15 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                                     selectedDocForDetail = null
                                 },
                                 onGenerateStudy = { target ->
+                                    studyInitialTab = 0
                                     studyDoc = target
-                                    viewModel.generateStudyArtifact(target)
+                                    viewModel.generateStudyArtifact(target, forceAiEnhancement = false)
                                 },
-                                onOpenReview = { target -> studyDoc = target }
+                                onOpenReview = { target ->
+                                    studyInitialTab = 1
+                                    studyDoc = target
+                                    viewModel.generateStudyArtifact(target, forceAiEnhancement = false)
+                                }
                             )
                         }
                     }
@@ -397,6 +403,7 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                             StudyLearningScreen(
                                 document = doc,
                                 viewModel = viewModel,
+                                initialTab = studyInitialTab,
                                 onDismiss = {
                                     studyDoc = null
                                     viewModel.clearStudyHtml()
@@ -959,13 +966,19 @@ fun UploadDocumentDialog(
 private fun StudyLearningScreen(
     document: DocumentEntity,
     viewModel: LifeOSViewModel,
+    initialTab: Int = 0,
     onDismiss: () -> Unit
 ) {
     val artifactFlow = remember(document.id) { viewModel.observeStudyArtifact(document.id) }
     val artifact by artifactFlow.collectAsStateWithLifecycle()
     val generation by viewModel.studyGeneration.collectAsStateWithLifecycle()
+    val aiJobs by viewModel.aiJobs.collectAsStateWithLifecycle()
+    val isStudyJobRunning = aiJobs["study_gen_${document.id}"]?.status == AiJobStatus.RUNNING
     val html by viewModel.studyHtml.collectAsStateWithLifecycle()
-    var tab by rememberSaveable(document.id) { mutableIntStateOf(0) }
+    var tab by rememberSaveable(document.id) { mutableIntStateOf(initialTab) }
+    LaunchedEffect(document.id, initialTab) {
+        tab = initialTab
+    }
     var studyWebView by remember(document.id) { mutableStateOf<WebView?>(null) }
     val sourcePath = document.sourceAttachmentPath ?: artifact?.sourceAttachmentPath
     val glassPrefs = LocalGlassPrefs.current
@@ -973,67 +986,17 @@ private fun StudyLearningScreen(
         sanitizeDocumentTitle(document.title, document.content)
     }
 
-    LaunchedEffect(artifact?.status, artifact?.mindmapMarkdownPath, artifact?.reviewHtmlPath) {
-        artifact?.let(viewModel::loadStudyHtml)
-    }
-
-    LaunchedEffect(tab, html, studyWebView) {
-        if (tab <= 1 && html != null) {
-            delay(220)
-            val mode = if (tab == 0) "map" else "review"
-            studyWebView?.evaluateJavascript("if(window.setMode){setMode('$mode')}", null)
+    LaunchedEffect(document.id, artifact?.status, artifact?.reviewHtmlPath) {
+        val currentArtifact = artifact
+        if (currentArtifact != null) {
+            viewModel.loadStudyHtml(currentArtifact)
+        } else if (sourcePath != null) {
+            viewModel.generateStudyArtifact(document, forceAiEnhancement = false)
         }
     }
 
-    LiquidSecondaryBackdropSurface(
-        overlay = { studyContentBackdrop ->
-            // 上层：悬浮半透明毛玻璃顶栏 + 分段栏（折射下方滚过的内容，同步响应可调毛玻璃参数）
-            LiquidGlassSurface(
-                shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
-                tintColor = Color(0xFFF4F8FE).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
-                blurRadius = glassPrefs.secondaryBlurDp().dp,
-                backdrop = studyContentBackdrop,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(bottom = 10.dp)
-                ) {
-                    LiquidTopNavBar(
-                        title = cleanTitle,
-                        subtitle = artifact?.let {
-                            if (it.status == "ready") "原资料助学 · 覆盖率 ${it.coveragePercent}%" else "结构校验异常"
-                        } ?: "原资料驱动学习页",
-                        onBack = onDismiss,
-                        backdrop = studyContentBackdrop,
-                        trailingActions = {
-                            LiquidIconOrb(
-                                onClick = { if (generation !is StudyGenerationState.Running) viewModel.generateStudyArtifact(document) },
-                                backdrop = studyContentBackdrop,
-                                contentDescription = "重新生成思维导图",
-                                size = 40.dp,
-                                iconTint = if (generation is StudyGenerationState.Running) MutedColor else FgColor
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    )
-
-                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                        LiquidSegmentedControl(
-                            labels = listOf("思维导图", "复习页面", "来源"),
-                            selectedIndex = tab,
-                            onSelected = { tab = it }
-                        )
-                    }
-                }
-            }
-        }
-    ) {
+    // 使用 overlay = null 的 LiquidSecondaryBackdropSurface，既保留纯净冰雾底板，又不对硬件加速 WebView 启用 layerBackdrop 实时录制
+    LiquidSecondaryBackdropSurface(overlay = null) {
         val studyBackdrop = LocalAmbientBackdrop.current
         Box(
             modifier = Modifier
@@ -1042,6 +1005,9 @@ private fun StudyLearningScreen(
                 .navigationBarsPadding()
                 .padding(top = 114.dp)
         ) {
+            val isThisDocRunning = (generation as? StudyGenerationState.Running)?.let {
+                (it.documentId == 0 || it.documentId == document.id) && artifact?.status != "ready"
+            } == true
             when {
                 sourcePath == null -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     LiquidInsetGroupedSection {
@@ -1050,7 +1016,7 @@ private fun StudyLearningScreen(
                         }
                     }
                 }
-                generation is StudyGenerationState.Running && artifact?.status != "ready" -> {
+                isThisDocRunning && html == null -> {
                     val state = generation as StudyGenerationState.Running
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
                         LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -1062,16 +1028,9 @@ private fun StudyLearningScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("尚未生成完整学习产物", color = MutedColor, fontSize = 15.sp)
-                    Spacer(Modifier.height(14.dp))
-                    LiquidButton(
-                        onClick = { viewModel.generateStudyArtifact(document) },
-                        backdrop = studyBackdrop,
-                        tint = AccentColor,
-                        height = 44.dp
-                    ) {
-                        Text("生成思维导图助学", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    }
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = AccentColor, strokeWidth = 2.2.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text("正在加载导图与复习页面…", color = MutedColor, fontSize = 14.sp)
                 }
                 tab <= 1 -> AndroidView(
                     factory = { context ->
@@ -1088,19 +1047,29 @@ private fun StudyLearningScreen(
                             settings.builtInZoomControls = false
                             settings.displayZoomControls = false
                             settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setBackgroundColor(android.graphics.Color.parseColor("#F7F1E6"))
+                            webViewClient = object : android.webkit.WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    val mode = if (tab == 0) "map" else "review"
+                                    view?.evaluateJavascript("if(window.setMode){setMode('$mode')}", null)
+                                }
+                            }
                         }
                     },
                     update = { webView ->
                         val content = html.orEmpty()
-                        if (webView.tag != content.hashCode()) {
-                            webView.tag = content.hashCode()
+                        val contentHash = content.hashCode()
+                        val mode = if (tab == 0) "map" else "review"
+                        val lastState = webView.tag as? Pair<*, *>
+                        val lastHash = lastState?.first as? Int
+                        val lastMode = lastState?.second as? String
+                        if (lastHash != contentHash) {
+                            webView.tag = contentHash to mode
                             webView.loadDataWithBaseURL("file:///android_asset/study/", content, "text/html", "utf-8", null)
-                        }
-                        webView.postDelayed({
-                            val mode = if (tab == 0) "map" else "review"
+                        } else if (lastMode != mode) {
+                            webView.tag = contentHash to mode
                             webView.evaluateJavascript("if(window.setMode){setMode('$mode')}", null)
-                        }, 180)
+                        }
                     },
                     onRelease = { webView ->
                         webView.stopLoading()
@@ -1128,6 +1097,56 @@ private fun StudyLearningScreen(
                             selectable = true
                         )
                     }
+                }
+            }
+        }
+
+        // 上层：悬浮半透明毛玻璃顶栏 + 分段栏（使用冰雾基底，不触发 WebView 录制闪烁）
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+            tintColor = Color(0xFFF4F8FE).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
+            blurRadius = glassPrefs.secondaryBlurDp().dp,
+            backdrop = null,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(bottom = 10.dp)
+            ) {
+                LiquidTopNavBar(
+                    title = cleanTitle,
+                    subtitle = artifact?.let {
+                        if (it.status == "ready") "原资料助学 · 覆盖率 ${it.coveragePercent}%" else "结构校验异常"
+                    } ?: "原资料驱动学习页",
+                    onBack = onDismiss,
+                    backdrop = null,
+                    trailingActions = {
+                        LiquidIconOrb(
+                            onClick = {
+                                if (!isStudyJobRunning) {
+                                    viewModel.generateStudyArtifact(document, forceAiEnhancement = true)
+                                }
+                            },
+                            backdrop = null,
+                            contentDescription = "AI 深化思维导图",
+                            size = 40.dp,
+                            iconTint = if (isStudyJobRunning) MutedColor else FgColor
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                )
+
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                    LiquidSegmentedControl(
+                        labels = listOf("思维导图", "复习页面", "来源"),
+                        selectedIndex = tab,
+                        onSelected = { tab = it }
+                    )
                 }
             }
         }

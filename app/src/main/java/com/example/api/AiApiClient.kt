@@ -17,8 +17,11 @@ import retrofit2.http.Query
 import retrofit2.http.Header
 import retrofit2.http.Url
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 // --- Moshi Classes for Extracted Document Information ---
 
@@ -75,7 +78,8 @@ data class ApiProvider(
 
 @JsonClass(generateAdapter = true)
 data class NativePart(
-    @Json(name = "text") val text: String? = null
+    @Json(name = "text") val text: String? = null,
+    @Json(name = "thought") val thought: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -209,9 +213,9 @@ object AiApiClient {
         .build()
 
     private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private val nativeService: NativeGeminiService by lazy {
@@ -336,15 +340,14 @@ object AiApiClient {
         }
 
         if (provider.isNativeGemini) {
-            // Native Gemini API logic
-            val isThinkingModel = provider.model == "gemini-3.1-pro-preview"
+            // Native Gemini API（遵循 Gemini 3 隐式思考规范，不再向 gemini-3.1-pro-preview 传递已弃用的 thinkingBudget）
             val nativeRequest = NativeGenerateRequest(
                 contents = listOf(NativeContent(parts = listOf(NativePart(text = userPrompt)))),
                 systemInstruction = systemInstruction?.let { NativeContent(parts = listOf(NativePart(text = it))) },
                 generationConfig = NativeGenerationConfig(
                     responseMimeType = if (responseJson) "application/json" else null,
-                    temperature = if (isThinkingModel) null else temperature,
-                    thinkingConfig = if (isThinkingModel) NativeThinkingConfig(thinkingBudget = 2048) else null,
+                    temperature = temperature,
+                    thinkingConfig = null,
                     maxOutputTokens = null
                 )
             )
@@ -353,7 +356,9 @@ object AiApiClient {
                 apiKey = provider.apiKey,
                 request = nativeRequest
             )
-            return@withContext response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+            val parts = response.candidates?.firstOrNull()?.content?.parts
+            return@withContext parts?.firstOrNull { it.thought != true && !it.text.isNullOrBlank() }?.text
+                ?: parts?.lastOrNull { !it.text.isNullOrBlank() }?.text
         } else {
             // General OpenAI-compatible completions API logic
             val messages = mutableListOf<OpenAiMessage>()
@@ -722,6 +727,115 @@ object AiApiClient {
         } catch (e: Exception) {
             e.printStackTrace()
             "Check-in completed. (AI feedback unavailable: ${e.localizedMessage})"
+        }
+    }
+
+    /**
+     * 将网络/HTTP/API 异常转换为可读的简短中文提示，防止裸异常导致闪退或泄露密钥。
+     */
+    fun readableApiError(e: Throwable): String {
+        return when (e) {
+            is retrofit2.HttpException -> {
+                val code = e.code()
+                val rawBody = runCatching { e.response()?.errorBody()?.string().orEmpty() }.getOrDefault("")
+                val apiMsg = Regex("\"message\"\\s*:\\s*\"([^\"]{1,140})\"").find(rawBody)?.groupValues?.getOrNull(1)
+                when (code) {
+                    400 -> if (apiMsg?.contains("API key", ignoreCase = true) == true) {
+                        "API 密钥无效，请在「系统设置」中重新配置。"
+                    } else {
+                        "请求参数被拒（HTTP 400），请检查系统设置中的模型名称与密钥。"
+                    }
+                    401, 403 -> "API 密钥未授权或已失效（HTTP $code），请在「系统设置」检查配置。"
+                    429 -> "模型请求过于频繁或配额已用尽（HTTP 429），请稍后重试。"
+                    in 500..599 -> "模型服务暂时繁忙（HTTP $code），请稍后重试。"
+                    else -> "AI 服务请求失败（HTTP $code），请稍后重试。"
+                }
+            }
+            is SocketTimeoutException -> "请求超时，请检查网络连接或稍后重试。"
+            is IOException -> "网络连接失败，请检查网络或代理设置。"
+            else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "生成失败，请检查系统设置中的 API 密钥与模型配置。"
+        }
+    }
+
+    /**
+     * 安全生成认知卡片的「知行合一」行动指南（永不抛出未捕获异常到 UI 线程）。
+     */
+    suspend fun generateInsightActionGuide(insightContent: String): Result<String> = withContext(Dispatchers.IO) {
+        val prompt = """
+            基于以下认知/原则：
+            "$insightContent"
+
+            请详细说明如何按照“知行合一”的原则，在实际生活中践行这条认知。
+            要求包含以下内容，并且内容要详细：
+            1. 适用场景（具体的生活/工作场景）
+            2. 符号化流程图（使用Markdown代码块绘制简单的ASCII或符号化流程图）
+            3. 拆分的详细步骤及对应的解释说明
+            4. 实践中的难点及克服建议
+
+            请直接使用Markdown格式返回内容，条理清晰。
+        """.trimIndent()
+        try {
+            val response = getCompletion(
+                systemInstruction = "You are an expert action coach. The user will provide a principle, and you must explain how to apply it following the philosophy of 'Unity of Knowledge and Action' (知行合一). Provide a symbolic flowchart in markdown code block, and detailed steps.",
+                userPrompt = prompt,
+                temperature = 0.5f,
+                responseJson = false
+            )
+            if (response.isNullOrBlank()) {
+                Result.failure(Exception("模型未返回有效内容，请稍后重试。"))
+            } else {
+                Result.success(response)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(Exception(readableApiError(e)))
+        }
+    }
+
+    /**
+     * 安全微调/追问已生成的「知行合一」行动指南（永不抛出未捕获异常到 UI 线程）。
+     */
+    suspend fun refineInsightActionGuide(
+        insightContent: String,
+        currentGuide: String,
+        customRequest: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val prompt = """
+            用户针对以下原认知卡片内容：
+            "$insightContent"
+
+            当前已生成的“知行合一”行动指南如下：
+            "$currentGuide"
+
+            用户提出了以下特定的修改、优化或提问要求：
+            "$customRequest"
+
+            请你根据用户的特定要求，对已生成的行动指南进行针对性的修改、润色或扩充。
+            要求保持格式条理清晰：
+            1. 适用场景（具体的生活/工作场景）
+            2. 符号化流程图（使用Markdown代码块绘制简单的ASCII或符号化流程图）
+            3. 拆分的详细步骤及对应的解释说明
+            4. 实践中的难点及克服建议
+
+            请直接使用Markdown格式返回完整的、修改后的内容，条理清晰，确保充分满足用户的特定要求。
+        """.trimIndent()
+        try {
+            val response = getCompletion(
+                systemInstruction = "You are an expert action coach. The user will ask to modify the action guide of a principle. You must rewrite the guide incorporating their feedback elegantly.",
+                userPrompt = prompt,
+                temperature = 0.5f,
+                responseJson = false
+            )
+            if (response.isNullOrBlank()) {
+                Result.failure(Exception("模型未返回有效内容，请稍后重试。"))
+            } else {
+                Result.success(response)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(Exception(readableApiError(e)))
         }
     }
 

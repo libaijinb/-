@@ -721,4 +721,68 @@ class TodayMindMapLiquidGlassTest {
         composeTestRule.onNodeWithText("二级页正文").assertIsDisplayed()
         composeTestRule.onNodeWithText("悬浮顶栏").assertIsDisplayed()
     }
+
+    @Test
+    fun `BakedAmbientGlass caches baked texture and renders chip and surface cleanly`() {
+        var clicked = false
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                val baked = com.example.ui.glass.rememberBakedAmbientGlass(
+                    showAmbientOrbs = true,
+                    blurRadiusDp = 24f,
+                    rootSize = androidx.compose.ui.unit.IntSize(1080, 2340)
+                )
+                assertTrue(baked.rawBitmap.width > 0 && baked.rawBitmap.height > 0)
+                assertTrue(baked.blurredBitmap.width == baked.rawBitmap.width)
+                CompositionLocalProvider(com.example.ui.glass.LocalBakedAmbientGlass provides baked) {
+                    com.example.ui.glass.LiquidGlassSurface(modifier = Modifier.padding(16.dp)) {
+                        com.example.ui.glass.LiquidSelectionChip(
+                            label = "固化缓存胶囊",
+                            selected = false,
+                            onClick = { clicked = true }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("固化缓存胶囊").assertIsDisplayed().performClick()
+        assertTrue(clicked)
+    }
+
+    @Test
+    fun `AiApiClient readableApiError formats network and HTTP errors cleanly without throwing`() {
+        val timeoutMsg = com.example.api.AiApiClient.readableApiError(java.net.SocketTimeoutException("timeout"))
+        assertTrue(timeoutMsg.contains("超时"))
+
+        val ioMsg = com.example.api.AiApiClient.readableApiError(java.io.IOException("no route"))
+        assertTrue(ioMsg.contains("网络"))
+
+        val badKeyBody = okhttp3.ResponseBody.create(null, """{"error":{"message":"API key not valid."}}""")
+        val http400 = retrofit2.HttpException(retrofit2.Response.error<String>(400, badKeyBody))
+        val badKeyMsg = com.example.api.AiApiClient.readableApiError(http400)
+        assertTrue(badKeyMsg.contains("密钥无效"))
+
+        val http429 = retrofit2.HttpException(retrofit2.Response.error<String>(429, okhttp3.ResponseBody.create(null, "")))
+        assertTrue(com.example.api.AiApiClient.readableApiError(http429).contains("429"))
+    }
+
+    @Test
+    fun `LiquidButton dynamically switching tint from Unspecified to SignalBlue renders cleanly`() {
+        var inToday by mutableStateOf(false)
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                com.example.ui.glass.LiquidButton(
+                    onClick = { inToday = !inToday },
+                    tint = if (inToday) com.example.ui.theme.SignalBlue else androidx.compose.ui.graphics.Color.Unspecified
+                ) {
+                    Text(if (inToday) "已在今日" else "加入今日")
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("加入今日").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("已在今日").assertIsDisplayed()
+    }
 }

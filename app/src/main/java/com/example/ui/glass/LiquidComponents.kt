@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -78,6 +79,7 @@ import com.example.ui.theme.FgColor
 import com.example.ui.theme.LocalAmbientBackdrop
 import com.example.ui.theme.SignalBlue
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -245,41 +247,47 @@ fun LiquidBottomTabs(
             content = content
         )
 
-        // 隐藏于水滴透镜下方的强调色层（用于折射放大时的色彩高亮）
-        CompositionLocalProvider(
-            LocalLiquidBottomTabScale provides { lerp(1f, 1.18f, dampedDragAnimation.pressProgress) }
-        ) {
-            Row(
-                Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .graphicsLayer { translationX = panelOffset }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { CapsuleShape },
-                        effects = {
-                            val progress = dampedDragAnimation.pressProgress
-                            if (lensSupported) vibrancy()
-                            blur(8f.dp.toPx())
-                            if (lensSupported) lens(18f.dp.toPx() * progress, 20f.dp.toPx() * progress)
-                        },
-                        highlight = { Highlight.Default.copy(alpha = dampedDragAnimation.pressProgress) },
-                        onDrawSurface = {
-                            drawRect(containerColor)
-                            drawRect(accentColor.copy(alpha = 0.20f))
-                        }
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .height(54f.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 4f.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content
-            )
+        val isDraggingLens by remember(dampedDragAnimation) {
+            derivedStateOf { dampedDragAnimation.pressProgress > 0.01f }
         }
 
-        // 顶层可拖拽水滴光学透镜滑块（支持与 HorizontalPager 横滑手势 1:1 实时同步）
+        // 隐藏于水滴透镜下方的强调色层：仅在手指按住拖拽触发水滴透镜时录制，平时 0 离屏模糊开销
+        if (isDraggingLens) {
+            CompositionLocalProvider(
+                LocalLiquidBottomTabScale provides { lerp(1f, 1.18f, dampedDragAnimation.pressProgress) }
+            ) {
+                Row(
+                    Modifier
+                        .clearAndSetSemantics {}
+                        .alpha(0f)
+                        .layerBackdrop(tabsBackdrop)
+                        .graphicsLayer { translationX = panelOffset }
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { CapsuleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                if (lensSupported) vibrancy()
+                                blur(8f.dp.toPx())
+                                if (lensSupported) lens(18f.dp.toPx() * progress, 20f.dp.toPx() * progress)
+                            },
+                            highlight = { Highlight.Default.copy(alpha = dampedDragAnimation.pressProgress) },
+                            onDrawSurface = {
+                                drawRect(containerColor)
+                                drawRect(accentColor.copy(alpha = 0.20f))
+                            }
+                        )
+                        .then(interactiveHighlight.modifier)
+                        .height(54f.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 4f.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = content
+                )
+            }
+        }
+
+        // 顶层可拖拽水滴指示器：平时走极速轻量玻璃水滴（保留 1:1 跟手位移与弹性形变），按住拖拽瞬间满血开启硬件色散透镜
         Box(
             Modifier
                 .padding(horizontal = 4f.dp)
@@ -296,49 +304,79 @@ fun LiquidBottomTabs(
                     translationX =
                         if (isLtr) activeFraction * tabWidth + panelOffset
                         else size.width - (activeFraction + 1f) * tabWidth + panelOffset
-                }
-                .then(interactiveHighlight.gestureModifier)
-                .then(dampedDragAnimation.modifier)
-                .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
-                    shape = { CapsuleShape },
-                    effects = {
-                        val progress = dampedDragAnimation.pressProgress
-                        val base = 0.28f + 0.72f * progress
-                        if (lensSupported) {
-                            lens(
-                                refractionHeight = 10f.dp.toPx() * base,
-                                refractionAmount = 14f.dp.toPx() * base,
-                                depthEffect = true,
-                                chromaticAberration = true
-                            )
-                        } else {
-                            blur(6f.dp.toPx())
-                        }
-                    },
-                    highlight = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Highlight.Default.copy(alpha = 0.72f + 0.28f * progress)
-                    },
-                    shadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.08f + 0.08f * progress)
-                    },
-                    innerShadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        InnerShadow(radius = 8f.dp * progress, alpha = 0.55f * progress)
-                    },
-                    layerBlock = {
+                    if (!isDraggingLens) {
                         scaleX = dampedDragAnimation.scaleX
                         scaleY = dampedDragAnimation.scaleY
                         val v = dampedDragAnimation.velocity / 10f
                         scaleX /= 1f - (v * 0.75f).fastCoerceIn(-0.2f, 0.2f)
                         scaleY *= 1f - (v * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                    },
-                    onDrawSurface = {
-                        val progress = dampedDragAnimation.pressProgress
-                        drawRect(Color.White.copy(alpha = 0.42f * (1f - progress * 0.45f)))
-                        drawRect(accentColor.copy(alpha = 0.16f * (1f - progress * 0.50f)))
+                    }
+                }
+                .then(interactiveHighlight.gestureModifier)
+                .then(dampedDragAnimation.modifier)
+                .then(
+                    if (isDraggingLens) {
+                        Modifier.drawBackdrop(
+                            backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
+                            shape = { CapsuleShape },
+                            effects = {
+                                val progress = dampedDragAnimation.pressProgress
+                                val base = 0.28f + 0.72f * progress
+                                if (lensSupported) {
+                                    lens(
+                                        refractionHeight = 10f.dp.toPx() * base,
+                                        refractionAmount = 14f.dp.toPx() * base,
+                                        depthEffect = true,
+                                        chromaticAberration = true
+                                    )
+                                } else {
+                                    blur(6f.dp.toPx())
+                                }
+                            },
+                            highlight = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Highlight.Default.copy(alpha = 0.72f + 0.28f * progress)
+                            },
+                            shadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.08f + 0.08f * progress)
+                            },
+                            innerShadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                InnerShadow(radius = 8f.dp * progress, alpha = 0.55f * progress)
+                            },
+                            layerBlock = {
+                                scaleX = dampedDragAnimation.scaleX
+                                scaleY = dampedDragAnimation.scaleY
+                                val v = dampedDragAnimation.velocity / 10f
+                                scaleX /= 1f - (v * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleY *= 1f - (v * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            },
+                            onDrawSurface = {
+                                val progress = dampedDragAnimation.pressProgress
+                                drawRect(Color.White.copy(alpha = 0.42f * (1f - progress * 0.45f)))
+                                drawRect(accentColor.copy(alpha = 0.16f * (1f - progress * 0.50f)))
+                            }
+                        )
+                    } else {
+                        Modifier
+                            .clip(CapsuleShape)
+                            .drawBehind {
+                                drawRect(Color.White.copy(alpha = 0.42f))
+                                drawRect(accentColor.copy(alpha = 0.16f))
+                                val strokePx = 0.5.dp.toPx()
+                                val corner = size.height / 2f
+                                drawRoundRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.72f),
+                                            Color.White.copy(alpha = 0.24f)
+                                        )
+                                    ),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx)
+                                )
+                            }
                     }
                 )
                 .height(54f.dp)
@@ -435,31 +473,55 @@ fun LiquidButton(
     val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
     val haptic = LocalHapticFeedback.current
-    val effectiveBackdrop = backdrop ?: LocalAmbientBackdrop.current
+    val ambientBackdrop = LocalAmbientBackdrop.current
+    val bakedGlass = LocalBakedAmbientGlass.current
+    val effectiveBackdrop = backdrop ?: ambientBackdrop
     val animationScope = rememberCoroutineScope()
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
-    val useRealBackdrop = blurSupported && effectiveBackdrop != null && glassPrefs.enhancedRefraction
+    val boundsRef = remember { GlassBoundsRef() }
+    val isDynamicBackdrop = effectiveBackdrop != null && effectiveBackdrop !== ambientBackdrop
+    val useKyantGlass = blurSupported && glassPrefs.enhancedRefraction
+    val iceMistBackdrop = rememberIceMistBackdrop()
     val resolvedSurfaceColor = if (surfaceColor.isSpecified) {
         surfaceColor
     } else {
-        Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.46f))
+        Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.28f).coerceIn(0.14f, 0.54f))
+    }
+    // 在 onDrawSurface / effects 内读取 State.value，规避 DrawBackdropElement.update 漏调 invalidateDraw 导致的同宽变色滞后（如「加入今日」->「已在今日」泛白）
+    val tintState = rememberUpdatedState(tint)
+    val enabledState = rememberUpdatedState(enabled)
+    val surfaceColorState = rememberUpdatedState(surfaceColor)
+    val resolvedSurfaceState = rememberUpdatedState(resolvedSurfaceColor)
+    val glassPrefsState = rememberUpdatedState(glassPrefs)
+    val bakedTint = when {
+        !enabled -> Color(0xFFE6EFF9).copy(alpha = 0.78f)
+        tint.isSpecified -> tint.copy(alpha = 0.86f)
+        else -> resolvedSurfaceColor
     }
 
     val shape = CapsuleShape
     val modifierChain = modifier
         .then(
-            if (useRealBackdrop && effectiveBackdrop != null) {
+            if (useKyantGlass) {
+                val activeBackdrop = if (isDynamicBackdrop && effectiveBackdrop != null) effectiveBackdrop else iceMistBackdrop
                 Modifier.drawBackdrop(
-                    backdrop = effectiveBackdrop,
+                    backdrop = activeBackdrop,
                     shape = { shape },
-                    effects = {
-                        if (lensSupported) vibrancy()
-                        val blurPx = glassPrefs.secondaryBlurDp(0.50f).dp.toPx()
-                        if (blurPx > 0.5f) blur(blurPx)
-                        if (lensSupported) lens(5f.dp.toPx(), 10f.dp.toPx(), depthEffect = false)
+                    effects = if (isDynamicBackdrop && effectiveBackdrop != null) {
+                        {
+                            val curTint = tintState.value
+                            if (lensSupported && curTint.isSpecified) vibrancy()
+                            val blurPx = glassPrefsState.value.secondaryBlurDp(0.50f).dp.toPx()
+                            if (blurPx > 0.5f) blur(blurPx)
+                            if (lensSupported) lens(5f.dp.toPx(), 10f.dp.toPx(), depthEffect = false)
+                        }
+                    } else {
+                        {
+                            if (lensSupported) lens(4.2f.dp.toPx(), 9f.dp.toPx(), depthEffect = false)
+                        }
                     },
-                    highlight = { Highlight(width = 0.55.dp, blurRadius = 0.3.dp, alpha = 0.55f) },
-                    shadow = { Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.09f) },
+                    highlight = { Highlight(width = 0.55.dp, blurRadius = 0.25.dp, alpha = 0.72f) },
+                    shadow = { Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.07f) },
                     layerBlock = if (isInteractive && enabled) {
                         {
                             val width = size.width.coerceAtLeast(1f)
@@ -477,13 +539,23 @@ fun LiquidButton(
                         }
                     } else null,
                     onDrawSurface = {
-                        if (!enabled) {
-                            drawRect(Color(0xFFE6EDF6))
-                        } else if (tint.isSpecified) {
-                            if (lensSupported) drawRect(tint, blendMode = BlendMode.Hue)
-                            drawRect(tint.copy(alpha = 0.80f))
+                        val curEnabled = enabledState.value
+                        val curTint = tintState.value
+                        val curSurface = surfaceColorState.value
+                        val curResolved = resolvedSurfaceState.value
+                        if (!curEnabled) {
+                            drawRect(Color(0xFFE6EFF9).copy(alpha = 0.76f))
+                        } else if (curTint.isSpecified) {
+                            if (lensSupported) drawRect(curTint, blendMode = BlendMode.Hue)
+                            drawRect(curTint.copy(alpha = 0.88f))
+                        } else if (curSurface.isSpecified && !(curSurface.red > 0.92f && curSurface.green > 0.94f && curSurface.blue > 0.96f)) {
+                            drawRect(curResolved)
                         } else {
-                            drawRect(resolvedSurfaceColor)
+                            if (isDynamicBackdrop) {
+                                drawRect(Color(0xFFD6EBFF).copy(alpha = 0.28f))
+                            }
+                            val veilAlpha = glassPrefsState.value.controlSurfaceAlpha(0.28f).coerceIn(0.14f, 0.54f)
+                            drawRect(Color.White.copy(alpha = veilAlpha))
                         }
                     }
                 )
@@ -501,13 +573,14 @@ fun LiquidButton(
                             translationY = maxOffset * tanh(0.04f * offset.y / maxOffset)
                         }
                     }
-                    .frostedGlassFallback(
-                        cornerRadius = 999.dp,
-                        tintOverride = when {
-                            !enabled -> Color(0xFFE6EDF6)
-                            tint.isSpecified -> tint.copy(alpha = 0.90f)
-                            else -> null
-                        }
+                    .drawBakedAmbientGlass(
+                        shape = shape,
+                        tintColor = bakedTint,
+                        bakedGlass = bakedGlass,
+                        boundsRef = boundsRef,
+                        highlightAlpha = 0.68f,
+                        highlightWidth = 0.55.dp,
+                        shadowAlpha = 0.08f
                     )
             }
         )
@@ -568,27 +641,47 @@ fun LiquidIconOrb(
     val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
     val haptic = LocalHapticFeedback.current
-    val effectiveBackdrop = backdrop ?: LocalAmbientBackdrop.current
+    val ambientBackdrop = LocalAmbientBackdrop.current
+    val bakedGlass = LocalBakedAmbientGlass.current
+    val effectiveBackdrop = backdrop ?: ambientBackdrop
     val animationScope = rememberCoroutineScope()
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
-    val useRealBackdrop = blurSupported && effectiveBackdrop != null && glassPrefs.enhancedRefraction
+    val boundsRef = remember { GlassBoundsRef() }
+    val isDynamicBackdrop = effectiveBackdrop != null && effectiveBackdrop !== ambientBackdrop
+    val useKyantGlass = blurSupported && glassPrefs.enhancedRefraction
+    val iceMistBackdrop = rememberIceMistBackdrop()
+    val tintState = rememberUpdatedState(tint)
+    val glassPrefsState = rememberUpdatedState(glassPrefs)
+    val orbSurfaceColor = if (tint.isSpecified) {
+        tint.copy(alpha = 0.90f)
+    } else {
+        Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.28f).coerceIn(0.14f, 0.54f))
+    }
 
     Box(
         modifier = modifier
             .size(size)
             .then(
-                if (useRealBackdrop && effectiveBackdrop != null) {
+                if (useKyantGlass) {
+                    val activeBackdrop = if (isDynamicBackdrop && effectiveBackdrop != null) effectiveBackdrop else iceMistBackdrop
                     Modifier.drawBackdrop(
-                        backdrop = effectiveBackdrop,
+                        backdrop = activeBackdrop,
                         shape = { CircleShape },
-                        effects = {
-                            if (lensSupported) vibrancy()
-                            val blurPx = glassPrefs.secondaryBlurDp(0.55f).dp.toPx()
-                            if (blurPx > 0.5f) blur(blurPx)
-                            if (lensSupported) lens(4f.dp.toPx(), 8f.dp.toPx(), depthEffect = false, chromaticAberration = false)
+                        effects = if (isDynamicBackdrop && effectiveBackdrop != null) {
+                            {
+                                val curTint = tintState.value
+                                if (lensSupported && curTint.isSpecified) vibrancy()
+                                val blurPx = glassPrefsState.value.secondaryBlurDp(0.55f).dp.toPx()
+                                if (blurPx > 0.5f) blur(blurPx)
+                                if (lensSupported) lens(4f.dp.toPx(), 8.5f.dp.toPx(), depthEffect = false, chromaticAberration = false)
+                            }
+                        } else {
+                            {
+                                if (lensSupported) lens(4f.dp.toPx(), 8.5f.dp.toPx(), depthEffect = false, chromaticAberration = false)
+                            }
                         },
-                        highlight = { Highlight(width = 0.5.dp, blurRadius = 0.3.dp, alpha = 0.52f) },
-                        shadow = { Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.10f) },
+                        highlight = { Highlight(width = 0.55.dp, blurRadius = 0.25.dp, alpha = 0.72f) },
+                        shadow = { Shadow(radius = 8.dp, color = Color(0xFF0F172A), alpha = 0.08f) },
                         layerBlock = {
                             val progress = interactiveHighlight.pressProgress
                             val s = lerp(1f, 1.08f, progress)
@@ -596,10 +689,15 @@ fun LiquidIconOrb(
                             scaleY = s
                         },
                         onDrawSurface = {
-                            if (tint.isSpecified) {
-                                drawRect(tint.copy(alpha = 0.90f))
+                            val curTint = tintState.value
+                            if (curTint.isSpecified) {
+                                drawRect(curTint.copy(alpha = 0.90f))
                             } else {
-                                drawRect(Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.44f)))
+                                if (isDynamicBackdrop) {
+                                    drawRect(Color(0xFFD8ECFF).copy(alpha = 0.28f))
+                                }
+                                val veilAlpha = glassPrefsState.value.controlSurfaceAlpha(0.28f).coerceIn(0.14f, 0.54f)
+                                drawRect(Color.White.copy(alpha = veilAlpha))
                             }
                         }
                     )
@@ -611,9 +709,14 @@ fun LiquidIconOrb(
                             scaleX = s
                             scaleY = s
                         }
-                        .frostedGlassFallback(
-                            cornerRadius = 999.dp,
-                            tintOverride = if (tint.isSpecified) tint.copy(alpha = 0.96f) else null
+                        .drawBakedAmbientGlass(
+                            shape = CircleShape,
+                            tintColor = orbSurfaceColor,
+                            bakedGlass = bakedGlass,
+                            boundsRef = boundsRef,
+                            highlightAlpha = 0.68f,
+                            highlightWidth = 0.55.dp,
+                            shadowAlpha = 0.09f
                         )
                 }
             )
@@ -656,7 +759,7 @@ fun LiquidToggle(
     val trackColor = Color(0xFF64748B).copy(alpha = 0.24f)
     val isSelected = selected()
 
-    if (!hwSupported || backdrop == null || !glassPrefs.enhancedRefraction) {
+    if (!hwSupported || !glassPrefs.enhancedRefraction) {
         val thumbOffset by animateDpAsState(if (isSelected) 24.dp else 2.dp, label = "toggle-fallback")
         Box(
             modifier = modifier
@@ -750,6 +853,18 @@ fun LiquidToggle(
                 .size(62f.dp, 28f.dp)
         )
 
+        val thumbTrackBackdrop = rememberBackdrop(trackBackdrop) { drawTrack ->
+            val progress = dampedDragAnimation.pressProgress
+            val sx = lerp(2f / 3f, 0.75f, progress)
+            val sy = lerp(0f, 0.75f, progress)
+            scale(sx, sy) { drawTrack() }
+        }
+        val effectiveThumbBackdrop = if (backdrop != null) {
+            rememberCombinedBackdrop(backdrop, thumbTrackBackdrop)
+        } else {
+            thumbTrackBackdrop
+        }
+
         Box(
             Modifier
                 .graphicsLayer {
@@ -759,15 +874,7 @@ fun LiquidToggle(
                 }
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(
-                        backdrop,
-                        rememberBackdrop(trackBackdrop) { drawTrack ->
-                            val progress = dampedDragAnimation.pressProgress
-                            val sx = lerp(2f / 3f, 0.75f, progress)
-                            val sy = lerp(0f, 0.75f, progress)
-                            scale(sx, sy) { drawTrack() }
-                        }
-                    ),
+                    backdrop = effectiveThumbBackdrop,
                     shape = { CapsuleShape },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
@@ -822,39 +929,72 @@ fun LiquidGlassSurface(
     val blurSupported = isBackdropBlurSupported()
     val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
-    val useReal = blurSupported && enableLiveRefraction && glassPrefs.enhancedRefraction && backdrop != null
+    val ambientBackdrop = LocalAmbientBackdrop.current
+    val bakedGlass = LocalBakedAmbientGlass.current
+    val boundsRef = remember { GlassBoundsRef() }
+    val isDynamicBackdrop = backdrop != null && backdrop !== ambientBackdrop
+    val useKyantGlass = blurSupported && enableLiveRefraction && glassPrefs.enhancedRefraction
     val resolvedTint = if (tintColor.isSpecified) {
         tintColor
     } else {
         Color.White.copy(alpha = glassPrefs.cardSurfaceAlpha())
     }
+    val resolvedTintState = rememberUpdatedState(resolvedTint)
+    val tintSpecifiedState = rememberUpdatedState(tintColor.isSpecified)
     val resolvedBlurDp = if (blurRadius != Dp.Unspecified) {
         blurRadius
     } else {
         glassPrefs.secondaryBlurDp(0.75f).dp
     }
+    val resolvedBlurState = rememberUpdatedState(resolvedBlurDp)
 
     Box(
         modifier = modifier
             .then(
-                if (useReal && backdrop != null) {
+                if (useKyantGlass) {
+                    val activeBackdrop = if (isDynamicBackdrop && backdrop != null) backdrop else emptyBackdrop()
                     Modifier.drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = activeBackdrop,
                         shape = { shape },
-                        effects = {
-                            if (lensSupported) vibrancy()
-                            val blurPx = resolvedBlurDp.toPx()
-                            if (blurPx > 0.5f) blur(blurPx)
-                            if (lensSupported) lens(6f.dp.toPx(), 11f.dp.toPx(), depthEffect = false)
+                        effects = if (isDynamicBackdrop && backdrop != null) {
+                            {
+                                val blurPx = resolvedBlurState.value.toPx()
+                                if (blurPx > 0.5f) blur(blurPx)
+                                if (lensSupported) lens(6f.dp.toPx(), 11f.dp.toPx(), depthEffect = false)
+                            }
+                        } else {
+                            {}
                         },
-                        highlight = { Highlight(width = 0.65.dp, blurRadius = 0.4.dp, alpha = 0.62f) },
-                        shadow = { Shadow(radius = 12.dp, color = Color(0xFF0F172A), alpha = 0.08f) },
+                        highlight = { Highlight(width = 0.65.dp, blurRadius = 0.4.dp, alpha = 0.72f) },
+                        shadow = { Shadow(radius = 12.dp, color = Color(0xFF0F172A), alpha = 0.07f) },
                         onDrawSurface = {
-                            drawRect(resolvedTint)
+                            val curTint = resolvedTintState.value
+                            val isNeutralWhiteTint = !tintSpecifiedState.value ||
+                                (curTint.red > 0.92f && curTint.green > 0.94f && curTint.blue > 0.96f)
+                            if (isNeutralWhiteTint) {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        listOf(
+                                            curTint,
+                                            Color(0xFFF5FAFF).copy(alpha = (curTint.alpha * 0.92f).coerceIn(0f, 1f))
+                                        )
+                                    )
+                                )
+                            } else {
+                                drawRect(curTint)
+                            }
                         }
                     )
                 } else {
-                    Modifier.frostedGlassFallback(cornerRadius = cornerRadius, tintOverride = resolvedTint)
+                    Modifier.drawBakedAmbientGlass(
+                        shape = shape,
+                        tintColor = resolvedTint,
+                        bakedGlass = bakedGlass,
+                        boundsRef = boundsRef,
+                        highlightAlpha = 0.70f,
+                        highlightWidth = 0.65.dp,
+                        shadowAlpha = 0.06f
+                    )
                 }
             )
             .clip(shape)

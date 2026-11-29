@@ -245,10 +245,15 @@ class InteractiveHighlight(
     val pressProgress: Float get() = pressProgressAnimation.value
     val offset: Offset get() = positionAnimation.value - startPosition
 
-    private val shader =
-        if (isRuntimeShaderAvailable()) {
-            RuntimeShader(
-                """
+    private var cachedShader: RuntimeShader? = null
+    private var shaderInitAttempted: Boolean = false
+
+    private fun getOrCreateShader(): RuntimeShader? {
+        if (!shaderInitAttempted) {
+            shaderInitAttempted = true
+            cachedShader = if (isRuntimeShaderAvailable()) {
+                RuntimeShader(
+                    """
 uniform float2 size;
 layout(color) uniform half4 color;
 uniform float radius;
@@ -259,18 +264,24 @@ half4 main(float2 coord) {
     float intensity = smoothstep(radius, radius * 0.5, dist);
     return color * intensity;
 }"""
-            )
-        } else {
-            null
+                )
+            } else {
+                null
+            }
         }
+        return cachedShader
+    }
 
     val modifier: Modifier =
         Modifier.drawWithContent {
             val progress = pressProgressAnimation.value
             if (progress > 0f) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
+                val activeShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    getOrCreateShader()
+                } else null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activeShader != null) {
                     drawRect(Color.White.copy(0.08f * progress), blendMode = BlendMode.Plus)
-                    shader.apply {
+                    activeShader.apply {
                         val pos = position(size, positionAnimation.value)
                         setFloatUniform("size", size.width, size.height)
                         setColorUniform("color", Color.White.copy(0.18f * progress).toArgb())
@@ -281,7 +292,7 @@ half4 main(float2 coord) {
                             pos.y.fastCoerceIn(0f, size.height)
                         )
                     }
-                    drawRect(ShaderBrush(shader), blendMode = BlendMode.Plus)
+                    drawRect(ShaderBrush(activeShader), blendMode = BlendMode.Plus)
                 } else {
                     drawRect(Color.White.copy(0.24f * progress), blendMode = BlendMode.Plus)
                 }

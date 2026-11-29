@@ -19,12 +19,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.ui.glass.LocalBakedAmbientGlass
 import com.example.ui.glass.LocalGlassPrefs
 import com.example.ui.glass.isLiquidGlassHardwareSupported
 import com.example.ui.glass.isLiquidLensSupported
+import com.example.ui.glass.rememberBakedAmbientGlass
+import kotlin.math.roundToInt
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -242,58 +248,29 @@ fun LiquidAmbientBackground(
     showAmbientOrbs: Boolean = LocalGlassPrefs.current.ambientGlow,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFFE1EEFF),
-                        Color(0xFFF2F7FD),
-                        Color(0xFFE3F5EE)
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(1080f, 2200f)
-                )
-            )
-    ) {
-        if (showAmbientOrbs) {
+    val sharedBaked = LocalBakedAmbientGlass.current
+    val fallbackBaked = if (sharedBaked == null) {
+        rememberBakedAmbientGlass(
+            showAmbientOrbs = showAmbientOrbs,
+            blurRadiusDp = 0f,
+            rootSize = IntSize(1080, 2340)
+        )
+    } else null
+    val rawBitmap = (sharedBaked ?: fallbackBaked)?.rawBitmap
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (rawBitmap != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x5210B981), Color.Transparent),
-                        center = Offset(size.width * 0.14f, size.height * 0.12f),
-                        radius = size.width * 0.64f
+                drawImage(
+                    image = rawBitmap,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(rawBitmap.width, rawBitmap.height),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(
+                        size.width.roundToInt().coerceAtLeast(1),
+                        size.height.roundToInt().coerceAtLeast(1)
                     ),
-                    center = Offset(size.width * 0.14f, size.height * 0.12f),
-                    radius = size.width * 0.64f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x4D0A84FF), Color.Transparent),
-                        center = Offset(size.width * 0.90f, size.height * 0.24f),
-                        radius = size.width * 0.66f
-                    ),
-                    center = Offset(size.width * 0.90f, size.height * 0.24f),
-                    radius = size.width * 0.66f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x3E7C83FF), Color.Transparent),
-                        center = Offset(size.width * 0.16f, size.height * 0.68f),
-                        radius = size.width * 0.62f
-                    ),
-                    center = Offset(size.width * 0.16f, size.height * 0.68f),
-                    radius = size.width * 0.62f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0x4538BDF8), Color.Transparent),
-                        center = Offset(size.width * 0.78f, size.height * 0.88f),
-                        radius = size.width * 0.72f
-                    ),
-                    center = Offset(size.width * 0.78f, size.height * 0.88f),
-                    radius = size.width * 0.72f
+                    filterQuality = FilterQuality.Medium
                 )
             }
         }

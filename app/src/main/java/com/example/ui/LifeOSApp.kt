@@ -6,8 +6,6 @@ import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -77,11 +75,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -113,9 +113,11 @@ import com.example.ui.glass.LiquidSelectionChip
 import com.example.ui.glass.LiquidTextField
 import com.example.ui.glass.LiquidToastMessage
 import com.example.ui.glass.LiquidTopNavBar
+import com.example.ui.glass.LocalBakedAmbientGlass
 import com.example.ui.glass.LocalGlassPrefs
 import com.example.ui.glass.LocalLiquidOverlayHost
 import com.example.ui.glass.LocalLiquidToast
+import com.example.ui.glass.rememberBakedAmbientGlass
 import com.example.ui.glass.rememberLiquidGlassPrefsController
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.AccentColor
@@ -171,20 +173,14 @@ fun extractRecommendationField(json: String, field: String): String? {
     return null
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun LifeOSApp(viewModel: LifeOSViewModel) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val documents by viewModel.documents.collectAsStateWithLifecycle()
     val tasks by viewModel.learningTasks.collectAsStateWithLifecycle()
-    val habits by viewModel.habits.collectAsStateWithLifecycle()
-    val insights by viewModel.insights.collectAsStateWithLifecycle()
     val activeDomains by viewModel.activeLifeDomains.collectAsStateWithLifecycle()
     val selectedCoachingDoc by viewModel.selectedCoachingDoc.collectAsStateWithLifecycle()
     val uiLanguage by viewModel.uiLanguage.collectAsStateWithLifecycle()
-    val vaultStatus by viewModel.vaultStatus.collectAsStateWithLifecycle()
-    val apiProviders by viewModel.apiProviders.collectAsStateWithLifecycle()
-    val selectedProviderId by viewModel.selectedProviderId.collectAsStateWithLifecycle()
     val libraryMode by viewModel.libraryMode.collectAsStateWithLifecycle()
 
     var showUploadDialog by remember { mutableStateOf(false) }
@@ -214,10 +210,16 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
         uri?.let(viewModel::connectVault)
     }
 
-    val ambientBackdrop = rememberLayerBackdrop()
     val contentBackdrop = rememberLayerBackdrop()
     val windowBackdrop = rememberLayerBackdrop()
     val overlayHostState = remember { LiquidOverlayHostState() }
+    var rootSize by remember { mutableStateOf(IntSize(1080, 2340)) }
+    val bakedAmbientGlass = rememberBakedAmbientGlass(
+        showAmbientOrbs = glassPrefsController.state.ambientGlow,
+        blurRadiusDp = glassPrefsController.state.secondaryBlurRadiusDp,
+        rootSize = rootSize
+    )
+    val hasActiveOverlay = overlayHostState.entries.isNotEmpty()
     val pagerScope = rememberCoroutineScope()
     val tabs = listOf(
         Triple(Icons.Default.Today, t("今日", "Today", viewModel), "Today"),
@@ -262,7 +264,7 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
     val pagerScrollEnabled = !hideFloatingDock && !(currentTab == 1 && libraryMode >= 2)
 
     CompositionLocalProvider(
-        LocalAmbientBackdrop provides ambientBackdrop,
+        LocalBakedAmbientGlass provides bakedAmbientGlass,
         LocalContentBackdrop provides contentBackdrop,
         LocalBottomDockInset provides if (hideFloatingDock) 0.dp else 88.dp,
         LocalGlassPrefs provides glassPrefsController.state,
@@ -270,37 +272,36 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
         LocalLiquidToast provides showToast,
         LocalLiquidOverlayHost provides overlayHostState
     ) {
-        SharedTransitionLayout {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // 兄弟 1：主应用窗口（含主工作区、推入二级页与底部悬浮底栏），作为 windowBackdrop 供同窗口毛玻璃浮窗实时折射
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { if (it.width > 0 && it.height > 0) rootSize = it }
+        ) {
+            // 兄弟 1：主应用窗口；仅当存在浮窗/弹窗时才开启 windowBackdrop 全屏离屏录制，平时 0 全屏录制开销
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (hasActiveOverlay) Modifier.layerBackdrop(windowBackdrop) else Modifier)
+            ) {
+                LiquidAmbientBackground(modifier = Modifier.fillMaxSize())
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .layerBackdrop(windowBackdrop)
-                ) {
-                    LiquidAmbientBackground(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .layerBackdrop(ambientBackdrop)
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                if (rootParallaxProgress > 0.001f) {
-                                    translationX = -0.18f * rootParallaxProgress * size.width
-                                }
+                        .graphicsLayer {
+                            if (rootParallaxProgress > 0.001f) {
+                                translationX = -0.18f * rootParallaxProgress * size.width
                             }
-                            .statusBarsPadding()
-                            .layerBackdrop(contentBackdrop)
-                    ) {
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = 1,
-                            userScrollEnabled = pagerScrollEnabled,
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
+                        }
+                        .statusBarsPadding()
+                        .then(if (!hideFloatingDock) Modifier.layerBackdrop(contentBackdrop) else Modifier)
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 0,
+                        userScrollEnabled = pagerScrollEnabled,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
                             when (page) {
                                 0 -> TodayWorkspaceScreen(
                                     viewModel = viewModel,
@@ -394,12 +395,17 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                         }
                     }
 
-                    // 全屏推入二级页：系统设置中心（Edge-to-Edge 纯净底板 + 可调毛玻璃顶栏与实时预览）
+                    // 全屏推入二级页：系统设置中心（局部订阅设置所需流，避免拖累根树重组）
                     LiquidPushContainer(
                         visible = showSettingsScreen,
                         onDismiss = { showSettingsScreen = false },
                         onProgressChange = { settingsPushProgress = it }
                     ) {
+                        val habits by viewModel.habits.collectAsStateWithLifecycle()
+                        val insights by viewModel.insights.collectAsStateWithLifecycle()
+                        val vaultStatus by viewModel.vaultStatus.collectAsStateWithLifecycle()
+                        val apiProviders by viewModel.apiProviders.collectAsStateWithLifecycle()
+                        val selectedProviderId by viewModel.selectedProviderId.collectAsStateWithLifecycle()
                         val activeProvider = remember(apiProviders, selectedProviderId) {
                             apiProviders.firstOrNull { it.id == selectedProviderId } ?: apiProviders.firstOrNull()
                         }
@@ -562,7 +568,6 @@ fun LifeOSApp(viewModel: LifeOSViewModel) {
                     state = overlayHostState,
                     windowBackdrop = windowBackdrop
                 )
-            }
         }
 
         if (showQuickCapture) {

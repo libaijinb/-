@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,8 +64,10 @@ import com.example.ui.glass.LiquidTextField
 import com.example.ui.glass.LiquidTopNavBar
 import com.example.ui.glass.LocalGlassPrefs
 import com.example.ui.glass.LocalLiquidOverlayHost
+import com.example.ui.glass.LocalLiquidToast
 import com.example.ui.glass.LocalWindowBackdrop
 import com.example.ui.theme.AccentColor
+import com.example.ui.theme.DangerColor
 import com.example.ui.theme.FgColor
 import com.example.ui.theme.LiquidAmbientBackground
 import com.example.ui.theme.LocalAmbientBackdrop
@@ -92,7 +95,12 @@ fun InsightDetailDialog(
     var editedContent by remember(latestInsight.content) { mutableStateOf(latestInsight.content) }
     var showDomainEditor by remember { mutableStateOf(false) }
     var aiGuideContent by remember(latestInsight.aiActionGuide) { mutableStateOf(latestInsight.aiActionGuide) }
-    var isGenerating by remember { mutableStateOf(false) }
+    var guideError by remember(latestInsight.id) { mutableStateOf<String?>(null) }
+    var isGenerating by remember(latestInsight.id) { mutableStateOf(false) }
+    var customRequest by remember(latestInsight.id) { mutableStateOf("") }
+    var isRefining by remember(latestInsight.id) { mutableStateOf(false) }
+    val currentInsight by rememberUpdatedState(latestInsight)
+    val showToast = LocalLiquidToast.current
     val coroutineScope = rememberCoroutineScope()
 
     val domainName = remember(latestInsight.primaryDomainId, latestInsight.domains, activeDomains) {
@@ -154,40 +162,51 @@ fun InsightDetailDialog(
                 }
 
                 if (aiGuideContent == null && !isGenerating) {
+                    if (guideError != null) {
+                        LiquidInsetGroupedSection(tintColor = DangerColor.copy(alpha = 0.08f)) {
+                            Text(
+                                text = guideError.orEmpty(),
+                                color = DangerColor,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                     LiquidButton(
                         onClick = {
+                            if (isGenerating) return@LiquidButton
+                            guideError = null
                             isGenerating = true
+                            val targetContent = currentInsight.content
                             coroutineScope.launch {
-                                val prompt = """
-                                    基于以下认知/原则：
-                                    "${latestInsight.content}"
-                                    
-                                    请详细说明如何按照“知行合一”的原则，在实际生活中践行这条认知。
-                                    要求包含以下内容，并且内容要详细：
-                                    1. 适用场景（具体的生活/工作场景）
-                                    2. 符号化流程图（使用Markdown代码块绘制简单的ASCII或符号化流程图）
-                                    3. 拆分的详细步骤及对应的解释说明
-                                    4. 实践中的难点及克服建议
-                                    
-                                    请直接使用Markdown格式返回内容，条理清晰。
-                                """.trimIndent()
-                                val response = AiApiClient.getCompletion(
-                                    systemInstruction = "You are an expert action coach. The user will provide a principle, and you must explain how to apply it following the philosophy of 'Unity of Knowledge and Action' (知行合一). Provide a symbolic flowchart in markdown code block, and detailed steps.",
-                                    userPrompt = prompt,
-                                    temperature = 0.5f,
-                                    responseJson = false
-                                )
-                                val updatedText = response ?: "Error generating response."
-                                aiGuideContent = updatedText
-                                viewModel.updateInsight(latestInsight.copy(aiActionGuide = updatedText))
-                                isGenerating = false
+                                try {
+                                    val result = AiApiClient.generateInsightActionGuide(targetContent)
+                                    result.onSuccess { updatedText ->
+                                        guideError = null
+                                        aiGuideContent = updatedText
+                                        viewModel.updateInsight(currentInsight.copy(aiActionGuide = updatedText))
+                                    }.onFailure { err ->
+                                        val msg = err.message ?: "生成失败，请检查系统设置中的 API 密钥。"
+                                        guideError = msg
+                                        showToast(msg)
+                                    }
+                                } finally {
+                                    isGenerating = false
+                                }
                             }
                         },
                         height = 44.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "AI", modifier = Modifier.size(16.dp), tint = AccentColor)
-                        Text(t("生成知行合一行动指南", "Generate Action Guide", viewModel), color = AccentColor, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (guideError != null) t("重新生成知行合一行动指南", "Retry Action Guide", viewModel)
+                            else t("生成知行合一行动指南", "Generate Action Guide", viewModel),
+                            color = AccentColor,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 } else if (isGenerating) {
                     Row(
@@ -214,15 +233,24 @@ fun InsightDetailDialog(
                         }
                     }
 
+                    if (guideError != null) {
+                        LiquidInsetGroupedSection(tintColor = DangerColor.copy(alpha = 0.08f)) {
+                            Text(
+                                text = guideError.orEmpty(),
+                                color = DangerColor,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
                     Text(
                         text = t("对上述内容提问或微调：", "Ask or refine this guide:", viewModel),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = FgColor
                     )
-
-                    var customRequest by remember { mutableStateOf("") }
-                    var isRefining by remember { mutableStateOf(false) }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -251,39 +279,30 @@ fun InsightDetailDialog(
                         } else {
                             LiquidIconOrb(
                                 onClick = {
-                                    if (customRequest.isNotBlank()) {
-                                        isRefining = true
-                                        coroutineScope.launch {
-                                            val prompt = """
-                                                用户针对以下原认知卡片内容：
-                                                "${latestInsight.content}"
-                                                
-                                                当前已生成的“知行合一”行动指南如下：
-                                                "${aiGuideContent}"
-                                                
-                                                用户提出了以下特定的修改、优化或提问要求：
-                                                "${customRequest}"
-                                                
-                                                请你根据用户的特定要求，对已生成的行动指南进行针对性的修改、润色或扩充。
-                                                要求保持格式条理清晰：
-                                                1. 适用场景（具体的生活/工作场景）
-                                                2. 符号化流程图（使用Markdown代码块绘制简单的ASCII或符号化流程图）
-                                                3. 拆分的详细步骤及对应的解释说明
-                                                4. 实践中的难点及克服建议
-                                                
-                                                请直接使用Markdown格式返回完整的、修改后的内容，条理清晰，确保充分满足用户的特定要求。
-                                            """.trimIndent()
-                                            val response = AiApiClient.getCompletion(
-                                                systemInstruction = "You are an expert action coach. The user will ask to modify the action guide of a principle. You must rewrite the guide incorporating their feedback elegantly.",
-                                                userPrompt = prompt,
-                                                temperature = 0.5f,
-                                                responseJson = false
+                                    if (isRefining || customRequest.isBlank()) return@LiquidIconOrb
+                                    guideError = null
+                                    isRefining = true
+                                    val reqText = customRequest
+                                    val targetContent = currentInsight.content
+                                    val targetGuide = aiGuideContent.orEmpty()
+                                    coroutineScope.launch {
+                                        try {
+                                            val result = AiApiClient.refineInsightActionGuide(
+                                                insightContent = targetContent,
+                                                currentGuide = targetGuide,
+                                                customRequest = reqText
                                             )
-                                            if (response != null) {
+                                            result.onSuccess { response ->
+                                                guideError = null
                                                 aiGuideContent = response
-                                                viewModel.updateInsight(latestInsight.copy(aiActionGuide = response))
+                                                viewModel.updateInsight(currentInsight.copy(aiActionGuide = response))
                                                 customRequest = ""
+                                            }.onFailure { err ->
+                                                val msg = err.message ?: "微调失败，请稍后重试。"
+                                                guideError = msg
+                                                showToast(msg)
                                             }
+                                        } finally {
                                             isRefining = false
                                         }
                                     }

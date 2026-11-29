@@ -135,6 +135,7 @@ import com.example.ui.theme.MutedColor
 import com.example.ui.theme.SurfaceInset
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -556,22 +557,25 @@ fun LiquidSelectionChip(
     leadingIcon: ImageVector? = null,
     showCheckWhenSelected: Boolean = false
 ) {
-    val blurSupported = isBackdropBlurSupported()
-    val lensSupported = isLiquidLensSupported()
     val glassPrefs = LocalGlassPrefs.current
-    val backdrop = LocalAmbientBackdrop.current
+    val bakedGlass = LocalBakedAmbientGlass.current
+    val useKyantGlass = isBackdropBlurSupported() && glassPrefs.enhancedRefraction
+    val lensSupported = isLiquidLensSupported()
+    val iceMistBackdrop = rememberIceMistBackdrop()
     val haptic = LocalHapticFeedback.current
     val animationScope = rememberCoroutineScope()
     val interactiveHighlight = remember(animationScope) { InteractiveHighlight(animationScope) }
-    val useRealBackdrop = blurSupported && backdrop != null && glassPrefs.enhancedRefraction
+    val boundsRef = remember { GlassBoundsRef() }
 
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) accentColor.copy(alpha = 0.17f) else Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.40f)),
+    val bgColorState = animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.20f) else Color.White.copy(alpha = glassPrefs.controlSurfaceAlpha(0.26f).coerceIn(0.12f, 0.50f)),
         animationSpec = tween(160),
         label = "chip-bg"
     )
+    val bgColor by bgColorState
+    val selectedState = rememberUpdatedState(selected)
     val borderColor by animateColorAsState(
-        targetValue = if (selected) accentColor.copy(alpha = 0.54f) else Color(0x180F172A),
+        targetValue = if (selected) accentColor.copy(alpha = 0.54f) else Color.Transparent,
         animationSpec = tween(160),
         label = "chip-border"
     )
@@ -584,17 +588,14 @@ fun LiquidSelectionChip(
     Row(
         modifier = modifier
             .then(
-                if (useRealBackdrop && backdrop != null) {
+                if (useKyantGlass) {
                     Modifier.drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = iceMistBackdrop,
                         shape = { CapsuleShape },
                         effects = {
-                            if (lensSupported) vibrancy()
-                            val blurPx = glassPrefs.secondaryBlurDp(0.45f).dp.toPx()
-                            if (blurPx > 0.5f) blur(blurPx)
-                            if (lensSupported) lens(3.5f.dp.toPx(), 7f.dp.toPx(), depthEffect = false)
+                            if (lensSupported) lens(3.8f.dp.toPx(), 8f.dp.toPx(), depthEffect = false)
                         },
-                        highlight = { Highlight(width = 0.5.dp, blurRadius = 0.25.dp, alpha = if (selected) 0.40f else 0.48f) },
+                        highlight = { Highlight(width = 0.5.dp, blurRadius = 0.25.dp, alpha = if (selectedState.value) 0.50f else 0.72f) },
                         shadow = { Shadow(radius = 6.dp, color = Color(0xFF0F172A), alpha = 0.06f) },
                         layerBlock = {
                             val p = interactiveHighlight.pressProgress
@@ -606,22 +607,42 @@ fun LiquidSelectionChip(
                             translationX = maxOffset * tanh(0.04f * offset.x / maxOffset)
                             translationY = maxOffset * tanh(0.04f * offset.y / maxOffset)
                         },
-                        onDrawSurface = { drawRect(bgColor) }
+                        onDrawSurface = {
+                            val curBg = bgColorState.value
+                            if (selectedState.value) {
+                                drawRect(Color.White.copy(alpha = 0.22f))
+                                drawRect(curBg)
+                            } else {
+                                drawRect(curBg)
+                            }
+                        }
                     )
                 } else {
                     Modifier
                         .graphicsLayer {
                             val p = interactiveHighlight.pressProgress
-                            val s = lerp(1f, 1.045f, p)
+                            val s = lerp(1f, 1.05f, p)
                             scaleX = s
                             scaleY = s
+                            val offset = interactiveHighlight.offset
+                            val maxOffset = size.minDimension.coerceAtLeast(1f)
+                            translationX = maxOffset * tanh(0.04f * offset.x / maxOffset)
+                            translationY = maxOffset * tanh(0.04f * offset.y / maxOffset)
                         }
-                        .clip(CapsuleShape)
-                        .background(bgColor)
+                        .drawBakedAmbientGlass(
+                            shape = CapsuleShape,
+                            tintColor = bgColor,
+                            bakedGlass = bakedGlass,
+                            boundsRef = boundsRef,
+                            highlightAlpha = if (selected) 0.45f else 0.66f,
+                            highlightWidth = 0.5.dp,
+                            shadowAlpha = 0.06f,
+                            shadowOffsetY = 2.dp
+                        )
                 }
             )
             .clip(CapsuleShape)
-            .border(if (selected) 0.85.dp else 0.5.dp, borderColor, CapsuleShape)
+            .then(if (selected) Modifier.border(0.85.dp, borderColor, CapsuleShape) else Modifier)
             .clickable(
                 interactionSource = null,
                 indication = null,
@@ -730,7 +751,6 @@ private fun LiquidFrostedDialogBody(
     val glassPrefs = LocalGlassPrefs.current
     val useRealBackdrop = blurSupported && windowBackdrop != null && glassPrefs.enhancedRefraction
     val cardShape = RoundedCornerShape(28.dp)
-    val dialogCardBackdrop = rememberLayerBackdrop()
 
     LaunchedEffect(Unit) {
         scaleAnim.animateTo(
@@ -772,7 +792,7 @@ private fun LiquidFrostedDialogBody(
                     onClick = {}
                 )
         ) {
-            // 独立背景兄弟层：负责折射 windowBackdrop 并写入 dialogCardBackdrop，彻底避免子组件递归自采样
+            // 独立背景兄弟层：仅外壳实时折射 windowBackdrop，内部按钮走固化缓存零二次离屏录制
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -799,15 +819,13 @@ private fun LiquidFrostedDialogBody(
                                 .border(0.6.dp, Color.White.copy(alpha = 0.65f), cardShape)
                         }
                     )
-                    .layerBackdrop(dialogCardBackdrop)
             )
-            CompositionLocalProvider(LocalAmbientBackdrop provides dialogCardBackdrop) {
-                Column(
-                    modifier = Modifier
-                        .clip(cardShape)
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            Column(
+                modifier = Modifier
+                    .clip(cardShape)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -859,7 +877,6 @@ private fun LiquidFrostedDialogBody(
                             content = footer
                         )
                     }
-                }
             }
         }
     }
@@ -948,7 +965,7 @@ fun LiquidInsetGroupedSection(
     val resolvedTint = if (tintColor.isSpecified) {
         tintColor
     } else {
-        Color.White.copy(alpha = glassPrefs.cardSurfaceAlpha(0.76f))
+        Color.White.copy(alpha = glassPrefs.cardSurfaceAlpha(0.66f))
     }
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1222,7 +1239,6 @@ private fun LiquidFrostedSheetBody(
     val scrimAlpha = (0.26f * enterProgress.value * (1f - dismissFraction * 0.85f)).coerceIn(0f, 0.30f)
     val sheetSurfaceOpacity = glassPrefs.secondarySurfaceOpacity(minOpacity = 0.15f)
     val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-    val sheetBackdrop = rememberLayerBackdrop()
 
     val draggableState = rememberDraggableState { delta ->
         if (dismissing || !dismissible) return@rememberDraggableState
@@ -1303,7 +1319,7 @@ private fun LiquidFrostedSheetBody(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .nestedScroll(sheetNestedScrollConnection)
         ) {
-            // 独立背景兄弟层：负责折射 windowBackdrop 并写入 sheetBackdrop，彻底避免子组件递归自采样
+            // 独立背景兄弟层：仅外壳实时折射 windowBackdrop，内部 15+ 胶囊与按钮走固化缓存（0 二次离屏录制）
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -1330,18 +1346,16 @@ private fun LiquidFrostedSheetBody(
                                 .border(0.6.dp, Color.White.copy(alpha = 0.65f), sheetShape)
                         }
                     )
-                    .layerBackdrop(sheetBackdrop)
             )
-            CompositionLocalProvider(LocalAmbientBackdrop provides sheetBackdrop) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(sheetShape)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 10.dp, bottom = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(sheetShape)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                     // 顶部抓手与标题区：支持上下直接跟手拖拽（含上拉 tanh 橡皮筋阻尼）
                     Column(
                         modifier = Modifier
@@ -1415,7 +1429,6 @@ private fun LiquidFrostedSheetBody(
                             if (dismissible) {
                                 LiquidIconOrb(
                                     onClick = { dismissSmoothly() },
-                                    backdrop = sheetBackdrop,
                                     contentDescription = "关闭",
                                     size = 36.dp,
                                     iconTint = Fg2Color
@@ -1453,7 +1466,6 @@ private fun LiquidFrostedSheetBody(
                             content = footer
                         )
                     }
-                }
             }
         }
     }
@@ -1595,7 +1607,6 @@ fun LiquidSecondaryBackdropSurface(
     overlay: (@Composable BoxScope.(contentBackdrop: LayerBackdrop) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val secondaryAmbientBackdrop = rememberLayerBackdrop()
     val pageContentBackdrop = rememberLayerBackdrop()
 
     Box(
@@ -1603,30 +1614,20 @@ fun LiquidSecondaryBackdropSurface(
             .fillMaxSize()
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
-        // 兄弟 1：纯净流体底板 + 本页主内容，合入 pageContentBackdrop 供顶部/底部悬浮毛玻璃栏实时折射
+        // 兄弟 1：纯净纹理底板 + 本页主内容，仅在存在悬浮 overlay 时才录制 pageContentBackdrop
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(pageContentBackdrop)
+                .then(if (overlay != null) Modifier.layerBackdrop(pageContentBackdrop) else Modifier)
         ) {
-            // 子兄弟 1A：独立纯净背景层，彻底隔离上一级页面文字，防止串页灰影
-            LiquidAmbientBackground(
-                modifier = Modifier
-                    .matchParentSize()
-                    .layerBackdrop(secondaryAmbientBackdrop)
-            )
-            // 子兄弟 1B：二级页主内容层，向下提供 secondaryAmbientBackdrop，严格无自采样环路
-            CompositionLocalProvider(LocalAmbientBackdrop provides secondaryAmbientBackdrop) {
-                Box(modifier = Modifier.fillMaxSize(), content = content)
-            }
+            LiquidAmbientBackground(modifier = Modifier.matchParentSize())
+            Box(modifier = Modifier.fillMaxSize(), content = content)
         }
 
         // 兄弟 2：悬浮顶栏/底栏层，位于 pageContentBackdrop 外部，采样 pageContentBackdrop 折射本页滚过内容
         if (overlay != null) {
-            CompositionLocalProvider(LocalAmbientBackdrop provides pageContentBackdrop) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    overlay(pageContentBackdrop)
-                }
+            Box(modifier = Modifier.fillMaxSize()) {
+                overlay(pageContentBackdrop)
             }
         }
     }

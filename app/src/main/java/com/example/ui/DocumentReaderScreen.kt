@@ -11,6 +11,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -154,6 +174,30 @@ fun DocumentReaderScreen(
 
     val glassPrefs = LocalGlassPrefs.current
 
+    // 原文分块缓存：仅在正文变化时重新切分，切到「原文」不再整篇排版
+    val contentBlocks = remember(latestDoc.content) {
+        splitMarkdownBlocks(latestDoc.content.ifBlank { "暂无正文内容" })
+    }
+
+    val pagerState = rememberPagerState(initialPage = readerTab.coerceIn(0, 2)) { 3 }
+    val pagerScope = rememberCoroutineScope()
+    var headerCollapsed by remember { mutableStateOf(false) }
+    val collapseConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -2f) headerCollapsed = true
+                else if (available.y > 2f) headerCollapsed = false
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect {
+            readerTab = it
+            headerCollapsed = false
+        }
+    }
+
     LiquidSecondaryBackdropSurface(
         modifier = modifier.testTag("document_reader_screen"),
         overlay = { readerContentBackdrop ->
@@ -231,11 +275,15 @@ fun DocumentReaderScreen(
                         }
                     )
 
+                    AnimatedVisibility(
+                        visible = !headerCollapsed,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 720.dp)
-                            .align(Alignment.CenterHorizontally)
                             .padding(horizontal = 20.dp, vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -265,23 +313,28 @@ fun DocumentReaderScreen(
 
                         LiquidSegmentedControl(
                             labels = listOf("精要", "卡片 (${docInsights.size})", "原文"),
-                            selectedIndex = readerTab,
-                            onSelected = { readerTab = it },
+                            selectedIndex = pagerState.currentPage,
+                            onSelected = { pagerScope.launch { pagerState.animateScrollToPage(it) } },
                             modifier = Modifier.testTag("document_reader_tabs")
                         )
+                    }
                     }
                 }
             }
 
-            // 上层底部：悬浮毛玻璃操作栏（折射下方滚动的笔记内容）
+            // 上层底部：悬浮毛玻璃操作栏（下滑阅读时滑出收起，上滑或生成中恢复）
+            AnimatedVisibility(
+                visible = !headerCollapsed || studyState is StudyGenerationState.Running,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 tintColor = Color(0xFFF4F8FE).copy(alpha = glassPrefs.secondaryBarSurfaceOpacity()),
                 blurRadius = glassPrefs.secondaryBlurDp().dp,
                 backdrop = readerContentBackdrop,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
@@ -343,20 +396,68 @@ fun DocumentReaderScreen(
                     }
                 }
             }
+            }
         }
     ) {
         val readerBackdrop = LocalAmbientBackdrop.current
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .widthIn(max = 720.dp)
-                .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 166.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-                    when (readerTab) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().nestedScroll(collapseConnection),
+            beyondViewportPageCount = 0,
+            key = { it }
+        ) { page ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            if (page == 2) {
+                // 原文：按段落分块的懒加载列表，仅组合可见块（避免一次性排版整篇长文导致卡顿）
+                SelectionContainer {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .widthIn(max = 720.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 166.dp, bottom = 104.dp)
+                    ) {
+                        val lastIdx = contentBlocks.lastIndex
+                        itemsIndexed(contentBlocks, key = { i, _ -> i }) { i, block ->
+                            val top = if (i == 0) 22.dp else 0.dp
+                            val bottom = if (i == lastIdx) 22.dp else 0.dp
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Color.White.copy(alpha = glassPrefs.cardSurfaceAlpha(0.84f)),
+                                        RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+                                    )
+                                    .padding(
+                                        start = 18.dp, end = 18.dp,
+                                        top = if (i == 0) 20.dp else 0.dp,
+                                        bottom = if (i == lastIdx) 20.dp else 0.dp
+                                    )
+                            ) {
+                                MarkdownText(
+                                    markdown = block,
+                                    textColor = FgColor,
+                                    fontSize = 16.sp,
+                                    syncParseLimit = 1600
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 166.dp, bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                    when (page) {
                         0 -> {
                             item {
                                 LiquidInsetGroupedSection(title = "核心摘要") {
@@ -494,30 +595,14 @@ fun DocumentReaderScreen(
                                 }
                             }
                         }
-
-                        else -> {
-                            item {
-                                LiquidGlassSurface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    cornerRadius = 22.dp,
-                                    padding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-                                    tintColor = Color.White.copy(alpha = glassPrefs.cardSurfaceAlpha(0.84f)),
-                                    enableLiveRefraction = false
-                                ) {
-                                    MarkdownText(
-                                        markdown = latestDoc.content.ifBlank { "暂无正文内容" },
-                                        textColor = FgColor,
-                                        fontSize = 16.sp,
-                                        selectable = true
-                                    )
-                                }
-                            }
-                        }
+                        else -> Unit
                     }
-
                     item { Spacer(Modifier.height(8.dp)) }
-                }
             }
+            }
+            }
+        }
+    }
 
     if (showDomainEditor) {
         DomainAssignmentDialog(
@@ -567,4 +652,24 @@ fun DocumentReaderScreen(
             )
         }
     }
+}
+
+/**
+ * 将 Markdown 按空行切成约 [maxChars] 字的块（保持围栏代码块完整），供懒加载列表按需排版。
+ */
+internal fun splitMarkdownBlocks(markdown: String, maxChars: Int = 900): List<String> {
+    val blocks = mutableListOf<String>()
+    val current = StringBuilder()
+    var inFence = false
+    fun flush() {
+        if (current.isNotBlank()) blocks += current.toString().trimEnd()
+        current.clear()
+    }
+    for (line in markdown.lines()) {
+        if (line.trimStart().startsWith("```")) inFence = !inFence
+        current.append(line).append('\n')
+        if (!inFence && line.isBlank() && current.length >= maxChars) flush()
+    }
+    flush()
+    return blocks.ifEmpty { listOf(markdown) }
 }

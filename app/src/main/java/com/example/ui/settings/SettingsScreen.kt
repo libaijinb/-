@@ -543,38 +543,36 @@ private fun GlassAppearanceLivePreview(glassPrefs: GlassPreferences) {
             blurRadius = glassPrefs.secondaryBlurDp().dp,
             backdrop = previewBackdrop
         ) {
-            CompositionLocalProvider(LocalAmbientBackdrop provides previewBackdrop) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("二级毛玻璃实时预览", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = FgColor)
+                    Text(
+                        "透明度 ${(glassPrefs.secondaryGlassTransparency * 100f).roundToInt()}% · 模糊 ${glassPrefs.secondaryBlurRadiusDp.roundToInt()}dp",
+                        fontSize = 11.5.sp,
+                        color = Fg2Color
+                    )
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("二级毛玻璃实时预览", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = FgColor)
-                        Text(
-                            "透明度 ${(glassPrefs.secondaryGlassTransparency * 100f).roundToInt()}% · 模糊 ${glassPrefs.secondaryBlurRadiusDp.roundToInt()}dp",
-                            fontSize = 11.5.sp,
-                            color = Fg2Color
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    LiquidSelectionChip(
+                        label = "细边胶囊",
+                        selected = false,
+                        onClick = {}
+                    )
+                    LiquidIconOrb(
+                        onClick = {},
+                        backdrop = previewBackdrop,
+                        contentDescription = "预览圆球",
+                        size = 34.dp,
+                        iconTint = AccentColor
                     ) {
-                        LiquidSelectionChip(
-                            label = "细边胶囊",
-                            selected = false,
-                            onClick = {}
-                        )
-                        LiquidIconOrb(
-                            onClick = {},
-                            backdrop = previewBackdrop,
-                            contentDescription = "预览圆球",
-                            size = 34.dp,
-                            iconTint = AccentColor
-                        ) {
-                            Icon(Icons.Default.Hub, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
+                        Icon(Icons.Default.Hub, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
                 }
             }

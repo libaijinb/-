@@ -303,9 +303,12 @@ fun TodayWorkspaceScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val todayDisplayDate = remember(today) {
+                        SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date())
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()),
+                            todayDisplayDate,
                             color = MutedColor,
                             fontWeight = FontWeight.Medium,
                             fontSize = 13.sp

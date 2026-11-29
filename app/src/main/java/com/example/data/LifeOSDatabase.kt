@@ -97,6 +97,17 @@ abstract class LifeOSDatabase : RoomDatabase() {
             }
         }
 
+        private val WAL_PERF_CALLBACK = object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                runCatching {
+                    db.query("PRAGMA synchronous = NORMAL").use { it.moveToFirst() }
+                    db.query("PRAGMA temp_store = MEMORY").use { it.moveToFirst() }
+                    db.query("PRAGMA cache_size = -8000").use { it.moveToFirst() }
+                }
+            }
+        }
+
         fun getDatabase(context: Context): LifeOSDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -104,6 +115,8 @@ abstract class LifeOSDatabase : RoomDatabase() {
                     LifeOSDatabase::class.java,
                     "life_os_database"
                 )
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .addCallback(WAL_PERF_CALLBACK)
                     .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build()
                 INSTANCE = instance
